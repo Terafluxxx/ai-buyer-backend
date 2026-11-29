@@ -69,4 +69,45 @@ class CatalogIntegrationTest {
      http.perform(delete(offer+"?version=1").header("Authorization",auth)).andExpect(status().isNoContent());
      http.perform(delete(supplier+"?version=1").header("Authorization",auth)).andExpect(status().isNoContent());
  }
+
+ @Autowired org.springframework.jdbc.core.JdbcTemplate db;
+
+ private void expectRevision(long company, int expected) {
+     org.junit.jupiter.api.Assertions.assertEquals(expected, db.queryForObject(
+             "SELECT data_revision FROM company WHERE id=?", Integer.class, company));
+ }
+
+ @Test void supplierDirectoryKeepsAnalyticsRevision() throws Exception {
+     String auth = "Bearer " + token();
+     String suppliers = "/api/v1/suppliers";
+     var created = http.perform(post(suppliers).header("Authorization",auth).contentType("application/json")
+             .content("{\"name\":\"First\"}")).andExpect(status().isCreated()).andReturn();
+     var body = json.readTree(created.getResponse().getContentAsByteArray());
+     String path = suppliers + "/" + body.get("id").asText();
+     long company = body.get("companyId").asLong();
+     expectRevision(company,0);
+     http.perform(patch(path).header("Authorization",auth).contentType("application/json")
+             .content("{\"name\":\"Second\",\"version\":1}")).andExpect(status().isOk())
+             .andExpect(jsonPath("version").value(2));
+     expectRevision(company,0);
+     http.perform(delete(path+"?version=2").header("Authorization",auth)).andExpect(status().isNoContent());
+     expectRevision(company,0);
+ }
+
+ @Test void supplierUnicodeBoundaries() throws Exception {
+     String auth = "Bearer " + token(), path = "/api/v1/suppliers";
+     for (String name : java.util.List.of("A"+(char)0+"B", "😀".repeat(256))) {
+         http.perform(post(path).header("Authorization",auth).contentType("application/json")
+                 .content(json.writeValueAsBytes(java.util.Map.of("name",name))))
+                 .andExpect(status().isUnprocessableEntity()).andExpect(jsonPath("details[0].field").value("name"));
+     }
+     for (String name : java.util.List.of("😀".repeat(255),"İ".repeat(100))) {
+         http.perform(post(path).header("Authorization",auth).contentType("application/json")
+                 .content(json.writeValueAsBytes(java.util.Map.of("name",name))))
+                 .andExpect(status().isCreated()).andExpect(jsonPath("name").value(name));
+     }
+     http.perform(get(path).param("q","İ".repeat(100)).header("Authorization",auth))
+             .andExpect(status().isOk()).andExpect(jsonPath("totalElements").value(1));
+     http.perform(get(path).param("q","İ".repeat(101)).header("Authorization",auth)).andExpect(status().isBadRequest());
+ }
 }

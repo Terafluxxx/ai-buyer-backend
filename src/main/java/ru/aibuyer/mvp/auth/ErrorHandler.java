@@ -8,7 +8,7 @@ import org.slf4j.LoggerFactory;
 @RestControllerAdvice
 public class ErrorHandler {
  @ExceptionHandler(ApiException.class) ResponseEntity<ApiError> business(ApiException e) {
-  return ResponseEntity.status(e.status).body(ApiError.of(e.code,e.getMessage()));
+  return ResponseEntity.status(e.status).body(new ApiError(e.code,e.getMessage(),java.util.UUID.randomUUID().toString(),e.details));
  }
  @ExceptionHandler(MethodArgumentNotValidException.class) ResponseEntity<ApiError> validation(MethodArgumentNotValidException e) {
   var error=ApiError.of("VALIDATION_ERROR","Проверьте данные запроса");

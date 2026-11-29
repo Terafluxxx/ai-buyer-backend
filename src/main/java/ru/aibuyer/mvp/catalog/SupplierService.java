@@ -31,10 +31,10 @@ public class SupplierService {
         var args = new ArrayList<Object>(List.of(company));
         String where = "FROM supplier WHERE company_id=?";
         if (query.containsKey("q")) {
-            String term = query.get("q").trim().toLowerCase(Locale.ROOT);
-            if (term.isEmpty() || term.length()>100) throw error(400,"BAD_REQUEST");
+            String term = query.get("q").trim();
+            if (!validText(query.get("q"), term, 100)) throw error(400,"BAD_REQUEST");
             where += " AND POSITION(? IN normalized_name)>0";
-            args.add(term);
+            args.add(term.toLowerCase(Locale.ROOT));
         }
         String order = switch (query.getOrDefault("sort","name,asc")) {
             case "name,asc" -> "name ASC,id ASC";
@@ -44,11 +44,21 @@ public class SupplierService {
         return catalog.page(SUPPLIER, where, order, args, query);
     }
 
+    private static boolean validText(String raw, String trimmed, int limit) {
+        return raw.indexOf(0) < 0 && !trimmed.isEmpty()
+                && trimmed.codePointCount(0, trimmed.length()) <= limit
+                && trimmed.codePoints().noneMatch(cp -> cp >= Character.MIN_SURROGATE && cp <= Character.MAX_SURROGATE);
+    }
+
     @Transactional
     public Map<String,Object> save(long company, Long id, JsonNode body) {
         if (id==null) fields(body,"name");
         else fields(body,"name","version");
-        String name = str(body,"name",255,false);
+        String raw = body.path("name").textValue();
+        String name = raw == null ? "" : raw.trim();
+        if (raw == null || !validText(raw, name, 255)) {
+            throw ru.aibuyer.mvp.auth.ApiException.invalidField("name", "Введите имя поставщика длиной от 1 до 255 символов без нулевого символа.");
+        }
         String normalized = name.toLowerCase(Locale.ROOT);
         catalog.lock(company);
         try {
@@ -64,7 +74,6 @@ public class SupplierService {
         } catch (DuplicateKeyException ex) {
             throw error(409,"SUPPLIER_ALREADY_EXISTS");
         }
-        catalog.revision(company);
         return supplier(company,id);
     }
 
@@ -75,7 +84,6 @@ public class SupplierService {
         if (db.queryForObject("SELECT COUNT(*) FROM supplier_product WHERE company_id=? AND supplier_id=?",Long.class,company,id)>0)
             throw error(409,"RESOURCE_IN_USE");
         db.update("DELETE FROM supplier WHERE company_id=? AND id=?",company,id);
-        catalog.revision(company);
     }
 
     public Object offers(long company,long id,boolean bySupplier,Map<String,String> query) {
