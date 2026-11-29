@@ -19,7 +19,20 @@ Java 21 / Spring Boot 3.5.7 / PostgreSQL / Maven. Модульный монол�
 
   Предложения товара доступны через `GET /api/v1/products/{productId}/suppliers`. Для выбора передайте ID поставщика и текущую версию в `PATCH /api/v1/products/{productId}`.
 
-CSV-импорт, REST API рекомендаций, Dashboard и закупки остаются в плане разработки.
+## CSV-импорт
+
+`POST /api/v1/imports` принимает multipart-поля `type` и `file`, Bearer-токен и UUID в заголовке `Idempotency-Key`. Допустим CSV в UTF-8 размером до 10 MiB и до 10 000 строк данных.
+
+| type | Заголовки |
+|---|---|
+| PRODUCTS | sku,name и необязательный category |
+| INVENTORY | sku,quantity |
+| SALES | sku,sale_date,quantity |
+| SUPPLIERS | supplier_name,sku,price,delivery_days,min_order |
+
+Ответ 202 содержит ID задания и заголовок Location. По этому адресу доступны статус и счётчики, по `/api/v1/imports/{id}/errors` — ошибки строк. Исходные байты, счётчики и позиция обработки хранятся в PostgreSQL. После перезапуска обработчик продолжает с последней подтверждённой строки. Продажи и остатки загружаются абсолютными значениями.
+
+REST API рекомендаций, Dashboard и закупки остаются в плане разработки.
 
 ## Запуск
 
