@@ -42,4 +42,72 @@ class CatalogIntegrationTest {
   http.perform(delete(path+"?version=2").header("Authorization","Bearer "+t)).andExpect(status().isNoContent());
   http.perform(get(path).header("Authorization","Bearer "+t)).andExpect(status().isNotFound());
  }
+
+ @Test void supplierOfferLifecycle() throws Exception {
+     String owner = token(), other = token(), productId = product(owner);
+     String auth = "Bearer " + owner, foreign = "Bearer " + other;
+     String suppliers = "/api/v1/suppliers", product = "/api/v1/products/" + productId;
+     String created = http.perform(post(suppliers).header("Authorization",auth).contentType("application/json")
+             .content("{\"name\":\"Supplier\"}")).andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+     String id = json.readTree(created).get("id").asText();
+     String supplier = suppliers + "/" + id, offer = supplier + "/products/" + productId;
+     String terms = "{\"price\":\"15.00\",\"deliveryDays\":3,\"minOrder\":8,\"version\":0}";
+     http.perform(post(suppliers).header("Authorization",auth).contentType("application/json").content("{\"name\":\" supplier \"}"))
+             .andExpect(status().isConflict()).andExpect(jsonPath("code").value("SUPPLIER_ALREADY_EXISTS"));
+     http.perform(put(offer).header("Authorization",foreign).contentType("application/json").content(terms)).andExpect(status().isNotFound());
+     http.perform(put(offer).header("Authorization",auth).contentType("application/json").content(terms))
+             .andExpect(status().isOk()).andExpect(jsonPath("price").value("15.00")).andExpect(jsonPath("version").value(1));
+     http.perform(put(offer).header("Authorization",auth).contentType("application/json").content(terms)).andExpect(status().isConflict());
+     http.perform(get(product+"/suppliers").header("Authorization",auth)).andExpect(jsonPath("items[0].supplierId").value(id));
+     http.perform(patch(product).header("Authorization",auth).contentType("application/json")
+             .content(json.writeValueAsString(java.util.Map.of("version",1,"preferredSupplierId",id))))
+             .andExpect(status().isOk()).andExpect(jsonPath("preferredSupplierId").value(id));
+     http.perform(delete(offer+"?version=1").header("Authorization",auth)).andExpect(status().isConflict());
+     http.perform(delete(supplier+"?version=1").header("Authorization",auth)).andExpect(status().isConflict());
+     http.perform(patch(product).header("Authorization",auth).contentType("application/json")
+             .content("{\"preferredSupplierId\":null,\"version\":2}")).andExpect(status().isOk());
+     http.perform(delete(offer+"?version=1").header("Authorization",auth)).andExpect(status().isNoContent());
+     http.perform(delete(supplier+"?version=1").header("Authorization",auth)).andExpect(status().isNoContent());
+ }
+
+ @Autowired org.springframework.jdbc.core.JdbcTemplate db;
+
+ private void expectRevision(long company, int expected) {
+     org.junit.jupiter.api.Assertions.assertEquals(expected, db.queryForObject(
+             "SELECT data_revision FROM company WHERE id=?", Integer.class, company));
+ }
+
+ @Test void supplierDirectoryKeepsAnalyticsRevision() throws Exception {
+     String auth = "Bearer " + token();
+     String suppliers = "/api/v1/suppliers";
+     var created = http.perform(post(suppliers).header("Authorization",auth).contentType("application/json")
+             .content("{\"name\":\"First\"}")).andExpect(status().isCreated()).andReturn();
+     var body = json.readTree(created.getResponse().getContentAsByteArray());
+     String path = suppliers + "/" + body.get("id").asText();
+     long company = body.get("companyId").asLong();
+     expectRevision(company,0);
+     http.perform(patch(path).header("Authorization",auth).contentType("application/json")
+             .content("{\"name\":\"Second\",\"version\":1}")).andExpect(status().isOk())
+             .andExpect(jsonPath("version").value(2));
+     expectRevision(company,0);
+     http.perform(delete(path+"?version=2").header("Authorization",auth)).andExpect(status().isNoContent());
+     expectRevision(company,0);
+ }
+
+ @Test void supplierUnicodeBoundaries() throws Exception {
+     String auth = "Bearer " + token(), path = "/api/v1/suppliers";
+     for (String name : java.util.List.of("A"+(char)0+"B", "😀".repeat(256))) {
+         http.perform(post(path).header("Authorization",auth).contentType("application/json")
+                 .content(json.writeValueAsBytes(java.util.Map.of("name",name))))
+                 .andExpect(status().isUnprocessableEntity()).andExpect(jsonPath("details[0].field").value("name"));
+     }
+     for (String name : java.util.List.of("😀".repeat(255),"İ".repeat(100))) {
+         http.perform(post(path).header("Authorization",auth).contentType("application/json")
+                 .content(json.writeValueAsBytes(java.util.Map.of("name",name))))
+                 .andExpect(status().isCreated()).andExpect(jsonPath("name").value(name));
+     }
+     http.perform(get(path).param("q","İ".repeat(100)).header("Authorization",auth))
+             .andExpect(status().isOk()).andExpect(jsonPath("totalElements").value(1));
+     http.perform(get(path).param("q","İ".repeat(101)).header("Authorization",auth)).andExpect(status().isBadRequest());
+ }
 }
