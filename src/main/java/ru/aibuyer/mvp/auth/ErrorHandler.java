@@ -26,6 +26,13 @@ public class ErrorHandler {
  @ExceptionHandler(org.springframework.web.HttpRequestMethodNotSupportedException.class) ResponseEntity<ApiError> method(Exception e) {
   return ResponseEntity.status(405).body(ApiError.of("BAD_REQUEST","Метод не поддерживается"));
  }
+ @ExceptionHandler(org.springframework.web.multipart.MaxUploadSizeExceededException.class) ResponseEntity<ApiError> large(Exception e) {
+  return ResponseEntity.status(413).body(ApiError.of("FILE_TOO_LARGE","Файл превышает 10 MiB"));
+ }
+ @ExceptionHandler({org.springframework.web.bind.MissingRequestHeaderException.class, org.springframework.web.bind.MissingServletRequestParameterException.class, org.springframework.web.multipart.support.MissingServletRequestPartException.class})
+ ResponseEntity<ApiError> missing(Exception e) {
+  return ResponseEntity.badRequest().body(ApiError.of("BAD_REQUEST","Отсутствует обязательный параметр"));
+ }
  @ExceptionHandler(Exception.class) ResponseEntity<ApiError> unexpected(Exception e) {
   var error=ApiError.of("INTERNAL_ERROR","Внутренняя ошибка");
   LoggerFactory.getLogger(getClass()).error("traceId={}",error.traceId(),e);
