@@ -11,7 +11,8 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/api/v1")
 public class CatalogController {
  private final CatalogService service;
- public CatalogController(CatalogService service){this.service=service;}
+ private final SupplierService suppliers;
+ public CatalogController(CatalogService service,SupplierService suppliers){this.service=service;this.suppliers=suppliers;}
  private long company(Jwt jwt){return CatalogService.id(jwt.getClaimAsString("companyId"));}
  private Map<String,String> query(HttpServletRequest r,String... allowed){var names=Set.of(allowed);var out=new HashMap<String,String>();r.getParameterMap().forEach((k,v)->{if(!names.contains(k)||v.length!=1||v[0].isEmpty())throw CatalogService.error(400,"BAD_REQUEST");out.put(k,v[0]);});return out;}
  @GetMapping("/products") public Object products(@AuthenticationPrincipal Jwt jwt,HttpServletRequest r){return service.products(company(jwt),query(r,"page","size","q","sort","category"));}
@@ -25,4 +26,64 @@ public class CatalogController {
  @PutMapping("/products/{id}/sales/{day}") public Object sale(@AuthenticationPrincipal Jwt jwt,@PathVariable String id,@PathVariable String day,@RequestBody JsonNode b,HttpServletRequest r){query(r);return service.setSale(company(jwt),CatalogService.id(id),day,b);}
  @GetMapping("/sales") public Object sales(@AuthenticationPrincipal Jwt jwt,HttpServletRequest r){return service.sales(company(jwt),query(r,"page","size","productId","dateFrom","dateTo"),false);}
  @GetMapping("/sales/summary") public Object summary(@AuthenticationPrincipal Jwt jwt,HttpServletRequest r){return service.sales(company(jwt),query(r,"productId","dateFrom","dateTo"),true);}
+
+ @GetMapping("/suppliers")
+ public Object suppliers(@AuthenticationPrincipal Jwt jwt,HttpServletRequest request) {
+     return suppliers.list(company(jwt),query(request,"page","size","sort","q"));
+ }
+
+ @PostMapping("/suppliers")
+ public Object createSupplier(@AuthenticationPrincipal Jwt jwt,@RequestBody JsonNode body,HttpServletRequest request) {
+     query(request);
+     var supplier = suppliers.save(company(jwt),null,body);
+     return ResponseEntity.created(URI.create("/api/v1/suppliers/"+supplier.get("id"))).body(supplier);
+ }
+
+ @GetMapping("/suppliers/{id}")
+ public Object supplier(@AuthenticationPrincipal Jwt jwt,@PathVariable String id,HttpServletRequest request) {
+     query(request);
+     return suppliers.supplier(company(jwt),CatalogService.id(id));
+ }
+
+ @PatchMapping("/suppliers/{id}")
+ public Object renameSupplier(@AuthenticationPrincipal Jwt jwt,@PathVariable String id,@RequestBody JsonNode body,HttpServletRequest request) {
+     query(request);
+     return suppliers.save(company(jwt),CatalogService.id(id),body);
+ }
+
+ private int deleteVersion(HttpServletRequest request) {
+     String value = query(request,"version").get("version");
+     if(value==null) throw CatalogService.error(400,"BAD_REQUEST");
+     return CatalogService.number(value,0);
+ }
+
+ @DeleteMapping("/suppliers/{id}")
+ public ResponseEntity<Void> deleteSupplier(@AuthenticationPrincipal Jwt jwt,@PathVariable String id,HttpServletRequest request) {
+     suppliers.deleteSupplier(company(jwt),CatalogService.id(id),deleteVersion(request));
+     return ResponseEntity.noContent().build();
+ }
+
+ @GetMapping("/products/{id}/suppliers")
+ public Object offersForProduct(@AuthenticationPrincipal Jwt jwt,@PathVariable String id,HttpServletRequest request) {
+     return suppliers.offers(company(jwt),CatalogService.id(id),false,query(request,"page","size"));
+ }
+
+ @GetMapping("/suppliers/{id}/products")
+ public Object offersFromSupplier(@AuthenticationPrincipal Jwt jwt,@PathVariable String id,HttpServletRequest request) {
+     return suppliers.offers(company(jwt),CatalogService.id(id),true,query(request,"page","size"));
+ }
+
+ @PutMapping("/suppliers/{supplier}/products/{product}")
+ public Object putOffer(@AuthenticationPrincipal Jwt jwt,@PathVariable String supplier,@PathVariable String product,
+                        @RequestBody JsonNode body,HttpServletRequest request) {
+     query(request);
+     return suppliers.putOffer(company(jwt),CatalogService.id(supplier),CatalogService.id(product),body);
+ }
+
+ @DeleteMapping("/suppliers/{supplier}/products/{product}")
+ public ResponseEntity<Void> deleteOffer(@AuthenticationPrincipal Jwt jwt,@PathVariable String supplier,@PathVariable String product,
+                                         HttpServletRequest request) {
+     suppliers.deleteOffer(company(jwt),CatalogService.id(supplier),CatalogService.id(product),deleteVersion(request));
+     return ResponseEntity.noContent().build();
+ }
 }

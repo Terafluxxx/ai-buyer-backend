@@ -42,4 +42,31 @@ class CatalogIntegrationTest {
   http.perform(delete(path+"?version=2").header("Authorization","Bearer "+t)).andExpect(status().isNoContent());
   http.perform(get(path).header("Authorization","Bearer "+t)).andExpect(status().isNotFound());
  }
+
+ @Test void supplierOfferLifecycle() throws Exception {
+     String owner = token(), other = token(), productId = product(owner);
+     String auth = "Bearer " + owner, foreign = "Bearer " + other;
+     String suppliers = "/api/v1/suppliers", product = "/api/v1/products/" + productId;
+     String created = http.perform(post(suppliers).header("Authorization",auth).contentType("application/json")
+             .content("{\"name\":\"Supplier\"}")).andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+     String id = json.readTree(created).get("id").asText();
+     String supplier = suppliers + "/" + id, offer = supplier + "/products/" + productId;
+     String terms = "{\"price\":\"15.00\",\"deliveryDays\":3,\"minOrder\":8,\"version\":0}";
+     http.perform(post(suppliers).header("Authorization",auth).contentType("application/json").content("{\"name\":\" supplier \"}"))
+             .andExpect(status().isConflict()).andExpect(jsonPath("code").value("SUPPLIER_ALREADY_EXISTS"));
+     http.perform(put(offer).header("Authorization",foreign).contentType("application/json").content(terms)).andExpect(status().isNotFound());
+     http.perform(put(offer).header("Authorization",auth).contentType("application/json").content(terms))
+             .andExpect(status().isOk()).andExpect(jsonPath("price").value("15.00")).andExpect(jsonPath("version").value(1));
+     http.perform(put(offer).header("Authorization",auth).contentType("application/json").content(terms)).andExpect(status().isConflict());
+     http.perform(get(product+"/suppliers").header("Authorization",auth)).andExpect(jsonPath("items[0].supplierId").value(id));
+     http.perform(patch(product).header("Authorization",auth).contentType("application/json")
+             .content(json.writeValueAsString(java.util.Map.of("version",1,"preferredSupplierId",id))))
+             .andExpect(status().isOk()).andExpect(jsonPath("preferredSupplierId").value(id));
+     http.perform(delete(offer+"?version=1").header("Authorization",auth)).andExpect(status().isConflict());
+     http.perform(delete(supplier+"?version=1").header("Authorization",auth)).andExpect(status().isConflict());
+     http.perform(patch(product).header("Authorization",auth).contentType("application/json")
+             .content("{\"preferredSupplierId\":null,\"version\":2}")).andExpect(status().isOk());
+     http.perform(delete(offer+"?version=1").header("Authorization",auth)).andExpect(status().isNoContent());
+     http.perform(delete(supplier+"?version=1").header("Authorization",auth)).andExpect(status().isNoContent());
+ }
 }

@@ -10,8 +10,16 @@ Java 21 / Spring Boot 3.5.7 / PostgreSQL / Maven. Модульный монол�
 - `GET /api/v1/auth/me`, `GET /api/v1/companies/current`.
 - `POST /api/v1/auth/logout`: постоянный отзыв текущей сессии в БД.
 - Flyway, единые ошибки, строгие JSON-поля, лимит попыток на IP в БД.
+- Каталог товаров, остатки, дневные продажи и сводка продаж.
+- Поставщики и предложения. Зарегистрируйте поставщика через `POST /api/v1/suppliers`, затем создайте предложение через `PUT /api/v1/suppliers/{supplierId}/products/{productId}`. Пример тела для нового предложения:
 
-Остальные REST-модули пока не реализованы. Не считать этот этап полной реализацией API.
+  ```json
+  {"price":"1250.00","deliveryDays":7,"minOrder":5,"version":0}
+  ```
+
+  Предложения товара доступны через `GET /api/v1/products/{productId}/suppliers`. Для выбора передайте ID поставщика и текущую версию в `PATCH /api/v1/products/{productId}`.
+
+CSV-импорт, REST API рекомендаций, Dashboard и закупки остаются в плане разработки.
 
 ## Запуск
 
