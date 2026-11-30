@@ -89,4 +89,82 @@ class AnalyticsIntegrationTest {
         assertEquals("NUMERIC_OVERFLOW",read(auth,"/analytics/recalculations/"+job.get("id").asText(),200).at("/error/code").asText());
         assertEquals(first,read(auth,"/dashboard",200).at("/snapshot/id").asText());
     }
+
+    private JsonNode purchase(String auth,String key,Object body,int status) throws Exception {
+        return response(post("/api/v1/purchases").header("Authorization",auth).header("Idempotency-Key",key),body,status);
+    }
+    private JsonNode transition(String auth,String id,int version,String state,int code) throws Exception {
+        return response(patch("/api/v1/purchases/"+id+"/status").header("Authorization",auth),Map.of("version",version,"status",state),code);
+    }
+    private String supplier(String auth) throws Exception {
+        return response(post("/api/v1/suppliers").header("Authorization",auth),Map.of("name","Wholesale"),201).get("id").asText();
+    }
+    private void offer(String auth,String supplier,String product,String price,int version) throws Exception {
+        response(put("/api/v1/suppliers/"+supplier+"/products/"+product).header("Authorization",auth),
+                Map.of("version",version,"price",price,"deliveryDays",7,"minOrder",2),200);
+    }
+    @Test void purchaseSnapshotIncomingAndReceipt() throws Exception {
+        String auth=auth(),supplier=supplier(auth),p=product(auth,"Tea"), path="/api/v1/products/"+p;
+        offer(auth,supplier,p,"10.00",0);
+        response(patch(path).header("Authorization",auth),Map.of("version",1,"preferredSupplierId",supplier),200);
+        response(put(path+"/sales/"+AnalyticsService.today().minusDays(1)).header("Authorization",auth),
+                Map.of("version",0,"quantity",30),200);
+        worker.poll();
+        var rec=read(auth,"/recommendations",200).at("/items/0/id").asText();
+        var line=Map.of("productId",p,"quantity",10,"recommendationId",rec);
+        var body=Map.of("supplierId",supplier,"items",List.of(line));
+        String key=UUID.randomUUID().toString();
+        var draft=purchase(auth,key,body,201);
+        String id=draft.get("id").asText();
+        assertEquals("100.00",draft.get("totalCost").asText());
+        read(auth(),"/purchases/"+id,404);
+        assertEquals("DUPLICATE_PRODUCT",purchase(auth,UUID.randomUUID().toString(),Map.of("supplierId",supplier,"items",List.of(line,line)),422).get("code").asText());
+        offer(auth,supplier,p,"20.00",1);
+        assertEquals("STALE_RECOMMENDATION",purchase(auth,UUID.randomUUID().toString(),body,409).get("code").asText());
+        transition(auth,id,1,"CREATED",200);
+        transition(auth,id,2,"ORDERED",200);
+        assertEquals(draft,purchase(auth,key,body,201));
+        worker.poll();
+        var item=read(auth,"/recommendations",200).at("/items/0");
+        assertEquals(10,item.get("incomingQuantity").asInt());
+        assertEquals(27,item.get("recommendedQuantity").asInt());
+        var start=new java.util.concurrent.CyclicBarrier(2);
+        java.util.concurrent.Callable<Integer> receive=()->{
+            start.await(10,java.util.concurrent.TimeUnit.SECONDS);
+            return http.perform(patch("/api/v1/purchases/"+id+"/status").header("Authorization",auth)
+                    .contentType("application/json").content(json.writeValueAsBytes(Map.of("version",3,"status","RECEIVED"))))
+                    .andReturn().getResponse().getStatus();
+        };
+        try(var pool=java.util.concurrent.Executors.newFixedThreadPool(2)) {
+            var first=pool.submit(receive);
+            var second=pool.submit(receive);
+            var statuses=java.util.stream.Stream.of(first.get(15,java.util.concurrent.TimeUnit.SECONDS),
+                    second.get(15,java.util.concurrent.TimeUnit.SECONDS)).sorted().toList();
+            assertEquals(List.of(200,409),statuses);
+        }
+        assertEquals("100.00",read(auth,"/purchases/"+id,200).get("totalCost").asText());
+        transition(auth,id,3,"RECEIVED",409);
+        transition(auth,id,4,"RECEIVED",200);
+        assertEquals(10,read(auth,"/products/"+p+"/inventory",200).get("quantity").asInt());
+        worker.poll();
+        assertEquals(0,read(auth,"/recommendations",200).at("/items/0/incomingQuantity").asInt());
+        assertEquals(id,read(auth,"/purchases?status=RECEIVED",200).at("/items/0/id").asText());
+    }
+
+    @Test void receiptRollsBackEveryItemOnOverflow() throws Exception {
+        String auth=auth(),s=supplier(auth),a=product(auth,"A"),b=product(auth,"B");
+        offer(auth,s,a,"1.00",0);offer(auth,s,b,"2.00",0);
+        var items=List.of(Map.of("productId",a,"quantity",2),Map.of("productId",b,"quantity",3));
+        var draft=purchase(auth,UUID.randomUUID().toString(),Map.of("supplierId",s,"items",List.of(items.get(0))),201);
+        String id=draft.get("id").asText();
+        var replace=Map.of("supplierId",s,"items",items,"version",1);
+        response(put("/api/v1/purchases/"+id).header("Authorization",auth),replace,200);
+        assertEquals("8.00",transition(auth,id,2,"CREATED",200).get("totalCost").asText());
+        transition(auth,id,3,"ORDERED",200);
+        response(put("/api/v1/products/"+b+"/inventory").header("Authorization",auth),Map.of("quantity",Integer.MAX_VALUE,"version",1),200);
+        assertEquals("NUMERIC_OVERFLOW",transition(auth,id,4,"RECEIVED",422).get("code").asText());
+        assertEquals(0,read(auth,"/products/"+a+"/inventory",200).get("quantity").asInt());
+        assertEquals("ORDERED",read(auth,"/purchases/"+id,200).get("status").asText());
+        transition(auth,id,4,"CANCELLED",200);
+    }
 }

@@ -81,7 +81,8 @@ public class SupplierService {
     public void deleteSupplier(long company,long id,int v) {
         catalog.lock(company);
         version(supplier(company,id),v);
-        if (db.queryForObject("SELECT COUNT(*) FROM supplier_product WHERE company_id=? AND supplier_id=?",Long.class,company,id)>0)
+        if (db.queryForObject("SELECT COUNT(*) FROM purchase WHERE company_id=? AND supplier_id=?",Long.class,company,id)>0 ||
+            db.queryForObject("SELECT COUNT(*) FROM supplier_product WHERE company_id=? AND supplier_id=?",Long.class,company,id)>0)
             throw error(409,"RESOURCE_IN_USE");
         db.update("DELETE FROM supplier WHERE company_id=? AND id=?",company,id);
     }
@@ -128,6 +129,10 @@ public class SupplierService {
                 .orElseThrow(() -> error(404,"RESOURCE_NOT_FOUND"));
         version(row,v);
         if (Long.toString(supplier).equals(catalog.product(company,product).get("preferredSupplierId"))) throw error(409,"RESOURCE_IN_USE");
+        if (db.queryForObject("""
+                SELECT COUNT(*) FROM purchase p JOIN purchase_item i ON i.purchase_id=p.id
+                WHERE p.company_id=? AND p.supplier_id=? AND i.product_id=? AND p.status IN ('DRAFT','CREATED')
+                """,Long.class,company,supplier,product)>0) throw error(409,"RESOURCE_IN_USE");
         db.update("DELETE"+PAIR,company,supplier,product);
         catalog.revision(company);
     }
