@@ -110,15 +110,18 @@ public class AnalyticsService {
         long snapshot=insert("INSERT INTO analytics_snapshot(company_id,data_revision,as_of_date) VALUES(?,?,?)",job.company(),revision,day);
         String sql="""
             SELECT p.id,p.sku,p.name,p.preferred_supplier_id,i.quantity,o.price,o.delivery_days,o.min_order,
-                   COALESCE(s.sold,0) AS sold
+                   COALESCE(s.sold,0) AS sold,COALESCE(orders.incoming,0) AS incoming
               FROM product p JOIN inventory i ON i.company_id=p.company_id AND i.product_id=p.id
               LEFT JOIN supplier_product o ON o.company_id=p.company_id AND o.product_id=p.id AND o.supplier_id=p.preferred_supplier_id
               LEFT JOIN (SELECT product_id,SUM(CAST(quantity AS BIGINT)) AS sold FROM sale
                          WHERE company_id=? AND sale_date BETWEEN ? AND ? GROUP BY product_id) s ON s.product_id=p.id
+              LEFT JOIN (SELECT it.product_id,SUM(CAST(it.quantity AS BIGINT)) AS incoming FROM purchase po
+                         JOIN purchase_item it ON it.purchase_id=po.id WHERE po.company_id=? AND po.status='ORDERED'
+                         GROUP BY it.product_id) orders ON orders.product_id=p.id
              WHERE p.company_id=?
             """;
         db.query(sql,(org.springframework.jdbc.core.RowCallbackHandler)r->write(snapshot,r),
-                job.company(),day.minusDays(30),day.minusDays(1),job.company());
+                job.company(),day.minusDays(30),day.minusDays(1),job.company(),job.company());
         BigDecimal budget=db.queryForObject("SELECT COALESCE(SUM(cost),0) FROM recommendation WHERE snapshot_id=?",BigDecimal.class,snapshot);
         if (budget.compareTo(new BigDecimal("999999999999.99"))>0) throw new ArithmeticException("NUMERIC_OVERFLOW");
         db.update("UPDATE calculation_job SET status='COMPLETED',snapshot_id=?,finished_at=CURRENT_TIMESTAMP WHERE id=?",snapshot,job.id());
@@ -129,13 +132,15 @@ public class AnalyticsService {
         long sales=r.getLong("sold");
         Integer lead=r.getObject("delivery_days",Integer.class), minimum=r.getObject("min_order",Integer.class);
         BigDecimal price=r.getBigDecimal("price");
-        var result=calculator.calculate(sales,stock,lead,minimum,price,0);
+        long incoming=r.getLong("incoming");
+        if(incoming>9007199254740991L) throw new ArithmeticException("NUMERIC_OVERFLOW");
+        var result=calculator.calculate(sales,stock,lead,minimum,price,incoming);
         ObjectNode data=json.valueToTree(result);
         data.put("sku",r.getString("sku")).put("productName",r.getString("name"))
                 .put("productId",r.getString("id")).put("snapshotId",Long.toString(snapshot))
                 .put("supplierId",r.getString("preferred_supplier_id")).put("price",price==null?null:price.toPlainString())
                 .put("deliveryDays",lead==null?7:lead).put("minOrder",minimum==null?1:minimum).put("currentStock",stock)
-                .put("salesQuantity",sales).put("incomingQuantity",0);
+                .put("salesQuantity",sales).put("incomingQuantity",incoming);
         boolean stockout=(long)stock*30 < sales*(lead==null?7:lead);
         db.update("INSERT INTO recommendation(snapshot_id,product_id,priority,quantity,cost,potential_stockout,payload) VALUES(?,?,?,?,?,?,?)",
                 snapshot,r.getLong("id"),result.status().ordinal(),result.recommendedQuantity(),

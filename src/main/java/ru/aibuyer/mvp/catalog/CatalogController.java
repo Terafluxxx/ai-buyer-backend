@@ -12,7 +12,10 @@ import org.springframework.web.bind.annotation.*;
 public class CatalogController {
  private final CatalogService service;
  private final SupplierService suppliers;
- public CatalogController(CatalogService service,SupplierService suppliers){this.service=service;this.suppliers=suppliers;}
+ private final PurchaseService purchases;
+ public CatalogController(CatalogService service,SupplierService suppliers,PurchaseService purchases){
+     this.service=service;this.suppliers=suppliers;this.purchases=purchases;
+ }
  private long company(Jwt jwt){return CatalogService.id(jwt.getClaimAsString("companyId"));}
  private Map<String,String> query(HttpServletRequest r,String... allowed){var names=Set.of(allowed);var out=new HashMap<String,String>();r.getParameterMap().forEach((k,v)->{if(!names.contains(k)||v.length!=1||v[0].isEmpty())throw CatalogService.error(400,"BAD_REQUEST");out.put(k,v[0]);});return out;}
  @GetMapping("/products") public Object products(@AuthenticationPrincipal Jwt jwt,HttpServletRequest r){return service.products(company(jwt),query(r,"page","size","q","sort","category"));}
@@ -85,5 +88,33 @@ public class CatalogController {
                                          HttpServletRequest request) {
      suppliers.deleteOffer(company(jwt),CatalogService.id(supplier),CatalogService.id(product),deleteVersion(request));
      return ResponseEntity.noContent().build();
+ }
+
+ @GetMapping("/purchases")
+ public Object purchases(@AuthenticationPrincipal Jwt jwt,HttpServletRequest r) {
+     return purchases.list(company(jwt),query(r,"page","size","sort","status","supplierId"));
+ }
+ @GetMapping("/purchases/{id}")
+ public Object purchase(@AuthenticationPrincipal Jwt jwt,@PathVariable String id,HttpServletRequest r) {
+     query(r);return purchases.get(company(jwt),CatalogService.id(id));
+ }
+ @PostMapping("/purchases")
+ public Object createPurchase(@AuthenticationPrincipal Jwt jwt,@RequestHeader("Idempotency-Key") String key,
+                              @RequestBody JsonNode body,HttpServletRequest r) {
+     query(r);
+     UUID uuid;
+     try { uuid=UUID.fromString(key); } catch(IllegalArgumentException e) { throw CatalogService.error(400,"BAD_REQUEST"); }
+     if(!uuid.toString().equalsIgnoreCase(key) || Collections.list(r.getHeaders("Idempotency-Key")).size()!=1)
+         throw CatalogService.error(400,"BAD_REQUEST");
+     var purchase=purchases.create(company(jwt),CatalogService.id(jwt.getSubject()),uuid,body);
+     return ResponseEntity.created(URI.create("/api/v1/purchases/"+purchase.get("id").asText())).body(purchase);
+ }
+ @PutMapping("/purchases/{id}")
+ public Object replacePurchase(@AuthenticationPrincipal Jwt jwt,@PathVariable String id,@RequestBody JsonNode body,HttpServletRequest r) {
+     query(r);return purchases.replace(company(jwt),CatalogService.id(id),body);
+ }
+ @PatchMapping("/purchases/{id}/status")
+ public Object purchaseStatus(@AuthenticationPrincipal Jwt jwt,@PathVariable String id,@RequestBody JsonNode body,HttpServletRequest r) {
+     query(r);return purchases.transition(company(jwt),CatalogService.id(id),body);
  }
 }
