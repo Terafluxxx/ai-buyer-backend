@@ -1,0 +1,4 @@
+BEGIN
+NOTICE:  PASS: fk_purchase_company_author rejected cross-company purchase
+DO
+ROLLBACK

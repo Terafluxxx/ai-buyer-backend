@@ -1,0 +1,14 @@
+BEGIN
+INSERT 0 1
+INSERT 0 1
+INSERT 0 1
+INSERT 0 10000
+ANALYZE
+                                       QUERY PLAN
+-----------------------------------------------------------------------------------------
+ Limit (actual rows=20 loops=1)
+   ->  Index Scan using purchase_by_company_created on purchase (actual rows=20 loops=1)
+         Index Cond: (company_id = 25)
+(3 rows)
+
+ROLLBACK
