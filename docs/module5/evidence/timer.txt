@@ -1,0 +1,10 @@
+Normalized form: *-*-* 02:00:00 UTC
+    Next elapse: Tue 2026-12-01 09:00:00 +07
+       (in UTC): Tue 2026-12-01 02:00:00 UTC
+       From now: 11h left
+   Iteration #2: Wed 2026-12-02 09:00:00 +07
+       (in UTC): Wed 2026-12-02 02:00:00 UTC
+       From now: 1 day 11h left
+   Iteration #3: Thu 2026-12-03 09:00:00 +07
+       (in UTC): Thu 2026-12-03 02:00:00 UTC
+       From now: 2 days left

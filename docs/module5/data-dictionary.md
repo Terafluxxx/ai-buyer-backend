@@ -487,3 +487,31 @@ BIGINT IDENTITY даёт генерируемый ключ без зависим
 | Задание | QUEUED — ожидает; RUNNING — выполняется; COMPLETED — завершено; FAILED — фатальная ошибка. Для импорта COMPLETED_WITH_ERRORS означает обработку файла с ошибками отдельных строк. |
 | Приоритет | 0 CRITICAL — запас на срок поставки или меньше; 1 NEED_PURCHASE — достигнута точка заказа; 2 NORMAL — запас выше точки заказа; 3 NO_SALES — за окно не зарегистрированы продажи. |
 | Импорт | PRODUCTS — каталог; INVENTORY — абсолютные остатки; SALES — дневные продажи; SUPPLIERS — условия поставщика. |
+
+## Назначение индексов
+
+| Индекс или группа | Операция |
+|---|---|
+| Все PK | Точечный поиск по идентификатору; контроль уникальности строки и проверка ссылки дочерней таблицы. Составные PK журналов запросов обслуживают повтор POST, а ключ import_row_error — постраничное чтение ошибок по заданию. |
+| UNIQUE (company_id,id) | Проверка составных FK без смешивания организаций. |
+| app_user_email_key | Поиск при входе и защита от повторной регистрации адреса. |
+| accounts_label_unique | Однозначное имя учебного счёта. |
+| product_company_id_sku_key | Поиск по SKU при CSV-импорте. |
+| supplier_company_id_normalized_name_key | Поиск существующего поставщика по нормализованному имени при импорте. |
+| supplier_product_company_id_product_id_supplier_id_key и offer_by_supplier | Два направления каталога предложений: по товару и по поставщику. |
+| sale_company_id_product_id_sale_date_key, sale_company_date | Замена дневной продажи, диапазон дат для аналитики. |
+| product_company_name | Выдача каталога по имени в рамках организации. |
+| import_job_queue и calculation_queue | Выбор следующего ожидающего задания по статусу и id. |
+| import_job_company_id_user_id_request_key_key | Повтор импорта по ключу пользователя. |
+| recommendation_snapshot_id_product_id_key и recommendation_order | Поиск товара в снимке и выдача по срочности с пагинацией. |
+| purchase_by_company_created и purchase_company_status | Страница закупок по времени; отбор ORDERED для подсчёта поставок. |
+| purchase_item_product и purchase_item_purchase_id_product_id_key | Поиск истории товара; получение позиций заказа и запрет повторения товара. |
+| revoked_session_expiry | Очистка истёкших отзывов токенов. |
+| calculation_by_company | Поиск заданий организации по id. Ключ совпадает с уникальным индексом calculation_job_company_id_id_key; отдельный индекс избыточен. |
+| flyway_schema_history_s_idx в обеих схемах | Служебная проверка результата миграций Flyway. |
+
+Для NOT NULL обязательность и назначение указаны в одной строке словаря. PK определяет идентичность записи; перечисленные поля каждого UNIQUE задают бизнес-ключ. Денежные CHECK исключают отрицательные цены и неверные суммы, версии начинаются с единицы, количества отражают целые единицы, а проверка received_at связывает дату приёмки со статусом. Для составных FK обязательна совместимость всей пары, включая организацию.
+
+## Служебная таблица Flyway
+
+Одинаковое определение в public и module5_lab. installed_rank (integer, PK) задаёт порядок; version (varchar(50), nullable) — версию; description (varchar(200)) — описание; type (varchar(20)) — тип; script (varchar(1000)) — файл; checksum (integer, nullable) — контрольную сумму; installed_by (varchar(100)) — роль; installed_on (timestamp, default now()) — время; execution_time (integer) — длительность в мс; success (boolean) — успешность. Остальные поля обязательны.

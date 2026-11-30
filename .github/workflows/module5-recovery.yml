@@ -1,0 +1,56 @@
+name: Module 5 cloud recovery drill
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  recovery:
+    runs-on: ubuntu-24.04
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: 55432
+      PGUSER: postgres
+      PGDATABASE: postgres
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare isolated PostgreSQL 17
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y postgresql-17 rclone
+          echo /usr/lib/postgresql/17/bin >> "$GITHUB_PATH"
+          /usr/lib/postgresql/17/bin/initdb -U postgres -A trust -D "$RUNNER_TEMP/source"
+          /usr/lib/postgresql/17/bin/pg_ctl -D "$RUNNER_TEMP/source" -o "-p 55432 -k $RUNNER_TEMP -c summarize_wal=on" -l "$RUNNER_TEMP/pg.log" start
+      - name: Generate synthetic fixture and weekly plus differential backup
+        run: |
+          set -euo pipefail
+          for f in src/main/resources/db/migration/*.sql src/main/resources/db/vendor/postgresql/*.sql; do psql -Xq -v ON_ERROR_STOP=1 -f "$f"; done
+          psql -Xqc 'CREATE SCHEMA module5_lab'
+          for f in migrations/*.sql; do PGOPTIONS='-c search_path=module5_lab,public' psql -Xq -v ON_ERROR_STOP=1 -f "$f"; done
+          export BACKUP_DIR="$RUNNER_TEMP/local" BACKUP_REMOTE=":local:$RUNNER_TEMP/staging"
+          ops/backup.sh full
+          psql -Xqc 'UPDATE public.inventory SET quantity=13'
+          ops/backup.sh diff
+          openssl rand -hex 32 > "$RUNNER_TEMP/key"
+          tar -C "$RUNNER_TEMP/staging" -czf - . | openssl enc -aes-256-cbc -pbkdf2 -salt -pass file:"$RUNNER_TEMP/key" -out "$RUNNER_TEMP/drill.enc"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: encrypted-synthetic-backup
+          path: ${{ runner.temp }}/drill.enc
+          retention-days: 1
+      - uses: actions/download-artifact@v4
+        with:
+          name: encrypted-synthetic-backup
+          path: ${{ runner.temp }}/download
+      - name: Recover exclusively from downloaded artifact
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/from-cloud"
+          openssl enc -d -aes-256-cbc -pbkdf2 -pass file:"$RUNNER_TEMP/key" -in "$RUNNER_TEMP/download/drill.enc" | tar xzf - -C "$RUNNER_TEMP/from-cloud"
+          export BACKUP_REMOTE=":local:$RUNNER_TEMP/from-cloud"
+          setdir=$(find "$RUNNER_TEMP/from-cloud" -mindepth 2 -maxdepth 2 -type d -name 'diff-*')
+          ops/restore.sh "$(basename "$(dirname "$setdir")")" "$(basename "$setdir")" "$RUNNER_TEMP/recovered"
+          pg_ctl -D "$RUNNER_TEMP/recovered" -o "-p 55433 -k $RUNNER_TEMP" -l "$RUNNER_TEMP/restored.log" start
+          python3 docs/module5/verify_backup.py postgresql://postgres@127.0.0.1:55432/postgres postgresql://postgres@127.0.0.1:55433/postgres
+          for port in 55432 55433; do pg_dump -p "$port" -s --no-owner --no-acl --restrict-key=module5 > "$RUNNER_TEMP/schema-$port"; done
+          cmp "$RUNNER_TEMP/schema-55432" "$RUNNER_TEMP/schema-55433"
