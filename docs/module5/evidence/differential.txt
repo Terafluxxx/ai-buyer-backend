@@ -1,0 +1,6 @@
+PASS: 19 tables, 6 rows, 12 sequences; SHA-256 manifests identical
+port 55466: LAB5-TEA stock=13
+port 55467: LAB5-TEA stock=13
+PASS: schema-only dumps identical
+diff-20261130T143701710671210Z
+full-20261130T143701042415029Z

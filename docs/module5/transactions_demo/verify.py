@@ -58,7 +58,21 @@ if __name__ == "__main__":
     expect(balances(), "1000.00,500.00")
     transfer = (f"UPDATE {accounts} SET balance=balance-100 WHERE id=1; "
                 f"UPDATE {accounts} SET balance=balance+100 WHERE id=2;")
-    run("BEGIN; " + transfer + "ROLLBACK;")
+    # Simulate an application failure after the debit. In the same connection
+    # send ROLLBACK in the exception handler before attempting the credit.
+    with subprocess.Popen(["psql","-XAtq","-v","ON_ERROR_STOP=1"],stdin=subprocess.PIPE,
+                          stdout=subprocess.PIPE,text=True,bufsize=1) as session:
+        try:
+            session.stdin.write(f"BEGIN; UPDATE {accounts} SET balance=balance-100 WHERE id=1 RETURNING balance;\n")
+            session.stdin.flush()
+            expect(session.stdout.readline().strip(),"900.00")
+            raise ConnectionError("simulated recipient service failure")
+        except ConnectionError as error:
+            print("After debit: 900.00;",error)
+            session.stdin.write("ROLLBACK;\n")
+        session.stdin.close()
+        if session.wait():
+            raise RuntimeError("ROLLBACK failed")
     expect(balances(), "1000.00,500.00")
     print("ROLLBACK:", balances())
     run("BEGIN; " + transfer + "COMMIT;")

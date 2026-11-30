@@ -1,3 +1,4 @@
+After debit: 900.00; simulated recipient service failure
 ROLLBACK: 1000.00,500.00
 COMMIT:   900.00,600.00
 ERROR:  new row for relation "accounts" violates check constraint "accounts_balance_nonnegative"

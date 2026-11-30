@@ -22,9 +22,13 @@ public class AnalyticsService {
             "fallbackDeliveryDays",7,"currency","RUB","timezone","UTC");
     private final JdbcTemplate db;
     private final ObjectMapper json;
+    private final org.springframework.transaction.support.TransactionTemplate publication;
     private final RecommendationCalculator calculator = new RecommendationCalculator();
 
-    AnalyticsService(JdbcTemplate db,ObjectMapper json) { this.db=db; this.json=json; }
+    AnalyticsService(JdbcTemplate db,ObjectMapper json,org.springframework.transaction.PlatformTransactionManager tm) {
+        this.db=db; this.json=json;
+        publication=new org.springframework.transaction.support.TransactionTemplate(tm);
+    }
 
     private static ApiException missing() { return new ApiException(404,"RESOURCE_NOT_FOUND","Запись не найдена"); }
     static LocalDate today() { return LocalDate.now(ZoneOffset.UTC); }
@@ -101,13 +105,9 @@ public class AnalyticsService {
         db.update("UPDATE calculation_job SET status='RUNNING' WHERE id=? AND status='QUEUED'",job.id());
     }
 
-    @Transactional
     public void calculate(Pending job) {
-        int revision=lock(job.company());
         LocalDate day=today();
-        if (db.update("UPDATE calculation_job SET status='RUNNING',data_revision=?,as_of_date=? WHERE id=? AND status IN ('QUEUED','RUNNING')",
-                revision,day,job.id())==0) return;
-        long snapshot=insert("INSERT INTO analytics_snapshot(company_id,data_revision,as_of_date) VALUES(?,?,?)",job.company(),revision,day);
+        int revision=db.queryForObject("SELECT data_revision FROM company WHERE id=?",Integer.class,job.company());
         String sql="""
             SELECT p.id,p.sku,p.name,p.preferred_supplier_id,i.quantity,o.price,o.delivery_days,o.min_order,
                    COALESCE(s.sold,0) AS sold,COALESCE(orders.incoming,0) AS incoming
@@ -120,14 +120,28 @@ public class AnalyticsService {
                          GROUP BY it.product_id) orders ON orders.product_id=p.id
              WHERE p.company_id=?
             """;
-        db.query(sql,(org.springframework.jdbc.core.RowCallbackHandler)r->write(snapshot,r),
+        var rows=db.query(sql,(r,index)->calculateRow(r),
                 job.company(),day.minusDays(30),day.minusDays(1),job.company(),job.company());
-        BigDecimal budget=db.queryForObject("SELECT COALESCE(SUM(cost),0) FROM recommendation WHERE snapshot_id=?",BigDecimal.class,snapshot);
+        var budget=rows.stream().map(Row::cost).filter(Objects::nonNull).reduce(BigDecimal.ZERO,BigDecimal::add);
         if (budget.compareTo(new BigDecimal("999999999999.99"))>0) throw new ArithmeticException("NUMERIC_OVERFLOW");
-        db.update("UPDATE calculation_job SET status='COMPLETED',snapshot_id=?,finished_at=CURRENT_TIMESTAMP WHERE id=?",snapshot,job.id());
+        publication.executeWithoutResult(tx->{
+            // A concurrent write invalidates the calculation. Leave the job pending for the next poll.
+            if (lock(job.company())!=revision || !day.equals(today())) return;
+            if(db.update("UPDATE calculation_job SET data_revision=?,as_of_date=? WHERE id=? AND status IN ('QUEUED','RUNNING')",
+                    revision,day,job.id())==0) return;
+            long snapshot=insert("INSERT INTO analytics_snapshot(company_id,data_revision,as_of_date) VALUES(?,?,?)",job.company(),revision,day);
+            db.batchUpdate("INSERT INTO recommendation(snapshot_id,product_id,priority,quantity,cost,potential_stockout,payload) VALUES(?,?,?,?,?,?,?)",
+                    rows,256,(p,row)->{
+                        p.setLong(1,snapshot);p.setLong(2,row.product());p.setInt(3,row.priority());p.setInt(4,row.quantity());
+                        p.setBigDecimal(5,row.cost());p.setBoolean(6,row.stockout());
+                        p.setString(7,row.payload().put("snapshotId",Long.toString(snapshot)).toString());
+                    });
+            db.update("UPDATE calculation_job SET status='COMPLETED',snapshot_id=?,finished_at=CURRENT_TIMESTAMP WHERE id=?",snapshot,job.id());
+        });
     }
 
-    private void write(long snapshot,ResultSet r) throws SQLException {
+    private record Row(long product,int priority,int quantity,BigDecimal cost,boolean stockout,ObjectNode payload) {}
+    private Row calculateRow(ResultSet r) throws SQLException {
         int stock=r.getInt("quantity");
         long sales=r.getLong("sold");
         Integer lead=r.getObject("delivery_days",Integer.class), minimum=r.getObject("min_order",Integer.class);
@@ -137,14 +151,13 @@ public class AnalyticsService {
         var result=calculator.calculate(sales,stock,lead,minimum,price,incoming);
         ObjectNode data=json.valueToTree(result);
         data.put("sku",r.getString("sku")).put("productName",r.getString("name"))
-                .put("productId",r.getString("id")).put("snapshotId",Long.toString(snapshot))
+                .put("productId",r.getString("id"))
                 .put("supplierId",r.getString("preferred_supplier_id")).put("price",price==null?null:price.toPlainString())
                 .put("deliveryDays",lead==null?7:lead).put("minOrder",minimum==null?1:minimum).put("currentStock",stock)
                 .put("salesQuantity",sales).put("incomingQuantity",incoming);
         boolean stockout=(long)stock*30 < sales*(lead==null?7:lead);
-        db.update("INSERT INTO recommendation(snapshot_id,product_id,priority,quantity,cost,potential_stockout,payload) VALUES(?,?,?,?,?,?,?)",
-                snapshot,r.getLong("id"),result.status().ordinal(),result.recommendedQuantity(),
-                result.estimatedCost()==null?null:new BigDecimal(result.estimatedCost()),stockout,data.toString());
+        return new Row(r.getLong("id"),result.status().ordinal(),result.recommendedQuantity(),
+                result.estimatedCost()==null?null:new BigDecimal(result.estimatedCost()),stockout,data);
     }
 
     void failed(Pending job,String code) {

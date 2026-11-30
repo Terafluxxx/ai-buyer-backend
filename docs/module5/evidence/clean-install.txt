@@ -1,0 +1,63 @@
+Flyway Community Edition 11.15.0 by Redgate
+
+See release notes here: https://rd.gt/416ObMi
+Database: jdbc:postgresql://127.0.0.1:55466/reproducible (PostgreSQL 17.6)
+Schema history table "public"."flyway_schema_history" does not exist yet
+Successfully validated 9 migrations (execution time 00:00.017s)
+Creating Schema History table "public"."flyway_schema_history" ...
+Current version of schema "public": << Empty Schema >>
+Migrating schema "public" to version "1 - auth"
+Migrating schema "public" to version "2 - catalog"
+Migrating schema "public" to version "3 - suppliers"
+Migrating schema "public" to version "4 - supplier name length"
+Migrating schema "public" to version "5 - csv imports"
+Migrating schema "public" to version "6 - analytics"
+Migrating schema "public" to version "7 - purchases"
+Migrating schema "public" to version "8 - tenant authors and purchase lookup"
+Migrating schema "public" to version "9 - document integrity"
+Successfully applied 9 migrations to schema "public", now at version v9 (execution time 00:00.076s)
+
+You are not signed in to Flyway, to sign in please run auth
+Flyway Community Edition 11.15.0 by Redgate
+
+See release notes here: https://rd.gt/416ObMi
+Database: jdbc:postgresql://127.0.0.1:55466/reproducible (PostgreSQL 17.6)
+Creating schema "module5_lab" ...
+Creating Schema History table "module5_lab"."flyway_schema_history" ...
+Current version of schema "module5_lab": null
+Migrating schema "module5_lab" to version "001 - create tables"
+Migrating schema "module5_lab" to version "002 - add constraints"
+Migrating schema "module5_lab" to version "003 - seed data"
+Migrating schema "module5_lab" to version "004 - seed business example"
+Successfully applied 4 migrations to schema "module5_lab", now at version v004 (execution time 00:00.009s)
+
+You are not signed in to Flyway, to sign in please run auth
+Flyway Community Edition 11.15.0 by Redgate
+
+See release notes here: https://rd.gt/416ObMi
+Database: jdbc:postgresql://127.0.0.1:55466/reproducible (PostgreSQL 17.6)
+Successfully validated 9 migrations (execution time 00:00.043s)
+Current version of schema "public": 9
+Schema "public" is up to date. No migration necessary.
+
+You are not signed in to Flyway, to sign in please run auth
+Flyway Community Edition 11.15.0 by Redgate
+
+See release notes here: https://rd.gt/416ObMi
+Database: jdbc:postgresql://127.0.0.1:55466/reproducible (PostgreSQL 17.6)
+Successfully validated 5 migrations (execution time 00:00.041s)
+Current version of schema "module5_lab": 004
+Schema "module5_lab" is up to date. No migration necessary.
+
+You are not signed in to Flyway, to sign in please run auth
+   sku    |    name
+----------+-------------
+ LAB5-TEA | Чай учебный
+(1 row)
+
+ id |   label   | balance
+----+-----------+---------
+  1 | sender    | 1000.00
+  2 | recipient |  500.00
+(2 rows)
+
