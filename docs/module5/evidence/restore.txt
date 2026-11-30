@@ -1,0 +1,12 @@
+server 17.6
+pg_dump (PostgreSQL) 17.12 (Debian 17.12-0+deb13u1)
+snapshot started 2026-11-30T09:14:59Z
+dump_ms=48
+archive_bytes=65563
+archive_sha256=ea13f0cb3a1c744c5569272116ddf20a7d709f9c9efe0cd7569a32dae030fc23
+restore_ms=54
+PASS: restored schema equals reference after DDL round-trip
+PASS: 21 tables, 182 rows, 12 sequences; SHA-256 manifests identical
+purchases=2, total_cost=108.00
+accounts=2, balance=1500.00
+recovery_including_verification_ms=551

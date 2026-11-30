@@ -1,0 +1,22 @@
+Database practice: upgrade and repeat
+app target=7 applied=7 validation=PASS
+app target=8 applied=1 validation=PASS
+app target=null applied=0 validation=PASS
+lab target=003 applied=3 validation=PASS
+lab target=null applied=0 validation=PASS
+Database fresh: clean deployment
+app target=8 applied=8 validation=PASS
+lab target=003 applied=3 validation=PASS
+ version |            description             | success
+---------+------------------------------------+---------
+ 1       | auth                               | t
+ 2       | catalog                            | t
+ 3       | suppliers                          | t
+ 4       | supplier name length               | t
+ 5       | csv imports                        | t
+ 6       | analytics                          | t
+ 7       | purchases                          | t
+ 8       | tenant authors and purchase lookup | t
+(8 rows)
+
+PASS: identical schema-only dumps after clean install and upgrade

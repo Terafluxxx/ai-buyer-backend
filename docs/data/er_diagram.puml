@@ -1,0 +1,204 @@
+@startuml
+hide circle
+skinparam linetype ortho
+title AI Buyer • PostgreSQL 17 / V8
+entity "accounts" as accounts {
+  * id : integer
+  * label : character varying(64)
+  * balance : numeric(12,2)
+}
+entity "analytics_snapshot" as analytics_snapshot {
+  * id : bigint
+  * company_id : bigint
+  * data_revision : integer
+  * as_of_date : date
+  * calculated_at : timestamp with time zone
+}
+entity "app_user" as app_user {
+  * id : bigint
+  * company_id : bigint
+  * name : character varying(255)
+  * email : character varying(255)
+  * password_hash : character varying(100)
+  * created_at : timestamp with time zone
+}
+entity "auth_rate_limit" as auth_rate_limit {
+  * bucket : character varying(100)
+  * window_start : bigint
+  * attempts : integer
+}
+entity "calculation_job" as calculation_job {
+  * id : bigint
+  * company_id : bigint
+  * data_revision : integer
+  * as_of_date : date
+  * status : character varying(10)
+  snapshot_id : bigint
+  error_code : character varying(80)
+  trace_id : character varying(36)
+  * created_at : timestamp with time zone
+  finished_at : timestamp with time zone
+}
+entity "calculation_request" as calculation_request {
+  * company_id : bigint
+  * user_id : bigint
+  * request_key : uuid
+  * job_id : bigint
+  * initial_status : character varying(10)
+}
+entity "company" as company {
+  * id : bigint
+  * name : character varying(255)
+  * created_at : timestamp with time zone
+  * data_revision : integer
+}
+entity "import_job" as import_job {
+  * id : bigint
+  * company_id : bigint
+  * user_id : bigint
+  * request_key : uuid
+  * digest : character(64)
+  * file_name : text
+  * contents : bytea
+  * import_type : character varying(12)
+  * status : character varying(24)
+  * total_rows : integer
+  * processed_rows : integer
+  * created_count : integer
+  * updated_count : integer
+  * unchanged_count : integer
+  * error_count : integer
+  error_code : character varying(80)
+  trace_id : character varying(36)
+  * created_at : timestamp with time zone
+  finished_at : timestamp with time zone
+}
+entity "import_row_error" as import_row_error {
+  * job_id : bigint
+  * row_number : integer
+  * field : character varying(100)
+  * code : character varying(80)
+}
+entity "inventory" as inventory {
+  * product_id : bigint
+  * company_id : bigint
+  * quantity : integer
+  * version : integer
+  * updated_at : timestamp with time zone
+}
+entity "product" as product {
+  * id : bigint
+  * company_id : bigint
+  * sku : character varying(100)
+  * name : character varying(255)
+  category : character varying(255)
+  preferred_supplier_id : bigint
+  * version : integer
+  * created_at : timestamp with time zone
+  * updated_at : timestamp with time zone
+}
+entity "purchase" as purchase {
+  * id : bigint
+  * company_id : bigint
+  * created_by_user_id : bigint
+  * supplier_id : bigint
+  * status : character varying(12)
+  * version : integer
+  * total_cost : numeric(14,2)
+  * currency : character(3)
+  * created_at : timestamp with time zone
+  * updated_at : timestamp with time zone
+  received_at : timestamp with time zone
+}
+entity "purchase_item" as purchase_item {
+  * id : bigint
+  * company_id : bigint
+  * purchase_id : bigint
+  * product_id : bigint
+  recommendation_id : bigint
+  * quantity : integer
+  * price : numeric(14,2)
+  * line_total : numeric(14,2)
+  * delivery_days : integer
+  * min_order : integer
+}
+entity "purchase_request" as purchase_request {
+  * company_id : bigint
+  * user_id : bigint
+  * request_key : uuid
+  * purchase_id : bigint
+  * body : text
+  * response : text
+}
+entity "recommendation" as recommendation {
+  * id : bigint
+  * snapshot_id : bigint
+  * product_id : bigint
+  * priority : integer
+  * quantity : integer
+  cost : numeric(14,2)
+  * potential_stockout : boolean
+  * payload : text
+}
+entity "revoked_session" as revoked_session {
+  * sid : character varying(36)
+  * expires_at : timestamp with time zone
+}
+entity "sale" as sale {
+  * id : bigint
+  * company_id : bigint
+  * product_id : bigint
+  * sale_date : date
+  * quantity : integer
+  * version : integer
+  * created_at : timestamp with time zone
+}
+entity "supplier" as supplier {
+  * id : bigint
+  * company_id : bigint
+  * name : text
+  * normalized_name : text
+  * version : integer
+  * created_at : timestamp with time zone
+}
+entity "supplier_product" as supplier_product {
+  * id : bigint
+  * company_id : bigint
+  * supplier_id : bigint
+  * product_id : bigint
+  * price : numeric(14,2)
+  * delivery_days : integer
+  * min_order : integer
+  * version : integer
+  * created_at : timestamp with time zone
+}
+company -- analytics_snapshot : (company_id)
+company -- app_user : (company_id)
+company -- calculation_job : (company_id)
+analytics_snapshot -- calculation_job : (company_id, snapshot_id)
+calculation_job -- calculation_request : (company_id, job_id)
+app_user -- calculation_request : (user_id)
+app_user -- calculation_request : (company_id, user_id)
+app_user -- import_job : (company_id, user_id)
+company -- import_job : (company_id)
+app_user -- import_job : (user_id)
+import_job -- import_row_error : (job_id)
+product -- inventory : (company_id, product_id)
+supplier_product -- product : (company_id, id, preferred_supplier_id)
+company -- product : (company_id)
+app_user -- purchase : (company_id, created_by_user_id)
+company -- purchase : (company_id)
+supplier -- purchase : (company_id, supplier_id)
+app_user -- purchase : (created_by_user_id)
+product -- purchase_item : (company_id, product_id)
+purchase -- purchase_item : (company_id, purchase_id)
+recommendation -- purchase_item : (recommendation_id)
+app_user -- purchase_request : (company_id, user_id)
+purchase -- purchase_request : (company_id, purchase_id)
+app_user -- purchase_request : (user_id)
+analytics_snapshot -- recommendation : (snapshot_id)
+product -- sale : (company_id, product_id)
+company -- supplier : (company_id)
+product -- supplier_product : (company_id, product_id)
+supplier -- supplier_product : (company_id, supplier_id)
+@enduml

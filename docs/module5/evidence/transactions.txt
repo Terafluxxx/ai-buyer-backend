@@ -1,0 +1,8 @@
+ROLLBACK: 1000.00,500.00
+COMMIT:   900.00,600.00
+ERROR:  new row for relation "accounts" violates check constraint "accounts_balance_nonnegative"
+DETAIL:  Failing row contains (1, sender, -100.00).
+CHECK rollback: 900.00,600.00
+READ COMMITTED    session A: 900.00 -> 910.00; session B committed +10
+REPEATABLE READ   session A: 900.00 -> 900.00; session B committed +10
+Total: 1500.00
