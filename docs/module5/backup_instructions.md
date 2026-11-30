@@ -47,3 +47,27 @@ psql -X -v ON_ERROR_STOP=1 -d "$RESTORE_DB" \
 ```
 
 Расписание, репликация архивов и ротация описаны для установки оператором. В учебном прогоне проверены создание архива, восстановление и сравнение объектов и данных.
+
+## Установка расписания V9
+
+Для нового развёртывания применяется недельная полная и ежедневная разностная схема. Она заменяет описанную выше ежедневную логическую копию. В первый запуск ISO-недели создаются физическая полная копия и логический pg_dump. В остальные дни pg_basebackup --incremental получает манифест именно недельной базы. Для восстановления достаточно двух образов даже в конце недели.
+
+На хосте резервирования установите серверные и клиентские утилиты PostgreSQL 17 (включая pg_waldump), rclone и systemd. PostgreSQL должен принимать replication-подключения, а роль — иметь REPLICATION и доступ на чтение базы для pg_dump. В compose.yaml включён summarize_wal. Настройте pg_hba.conf для адреса хоста резервирования, пароль в файле 0600 и приватный rclone remote. При изолированной Docker-сети используйте доступный из сети резервирования адрес БД. Поместите checkout в /opt/ai-buyer-backend, скопируйте backup.env.example в /etc/aibuyer/backup.env и заполните пути. Отдельный том BACKUP_DIR должен принадлежать postgres.
+
+```sh
+sudo install -m 644 aibuyer-backup.service aibuyer-backup.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now aibuyer-backup.timer
+sudo systemctl start aibuyer-backup.service
+systemctl list-timers aibuyer-backup.timer
+journalctl -u aibuyer-backup.service
+```
+
+Каждый запуск проверяет образ pg_verifybackup и содержимое удалённой копии через rclone check --download. Маркер READY публикуется последним. Для проверки последней точки выберите самый новый завершённый набор недели и выполните с окружением backup.env:
+
+```sh
+ops/restore.sh "$week" "$set_name" /srv/recovery/new-pgdata
+pg_ctl -D /srv/recovery/new-pgdata -o "-p 55432" -l /srv/recovery/start.log start
+```
+
+Запускайте восстановленный кластер на отдельном изолированном узле. Проверяйте контрольные строки и версию схемы. Полную копию недели храните не меньше всех её разностных копий. Политика облачного хранения должна удалять только целые истёкшие недельные наборы. Работающий таймер и удалённая копия подтверждаются журналом именно целевого хоста.

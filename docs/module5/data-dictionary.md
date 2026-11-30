@@ -1,6 +1,6 @@
 # Словарь данных AI Buyer
 
-Каталог PostgreSQL 17 после V8. Описаны 18 таблиц приложения и учебная accounts. Служебные таблицы flyway_schema_history обеих схем ведёт Flyway. В них записываются версия, описание, имя скрипта, checksum, порядок, длительность и успех исполнения.
+Каталог PostgreSQL 17 после V9. Описаны 18 таблиц приложения и учебная accounts. Служебные таблицы flyway_schema_history обеих схем ведёт Flyway. В них записываются версия, описание, имя скрипта, checksum, порядок, длительность и успех исполнения.
 
 ## module5_lab.accounts
 
@@ -32,7 +32,7 @@
 
 Ограничения PostgreSQL:
 
-- `analytics_snapshot_company_id_fkey` — `FOREIGN KEY (company_id) REFERENCES company(id)`
+- `analytics_snapshot_company_id_fkey` — `FOREIGN KEY (company_id) REFERENCES company(id) ON DELETE RESTRICT` — родитель защищён от удаления при наличии этой ссылки.
 - `analytics_snapshot_company_id_id_key` — `UNIQUE (company_id, id)`
 - `analytics_snapshot_pkey` — `PRIMARY KEY (id)`
 
@@ -51,7 +51,7 @@
 
 Ограничения PostgreSQL:
 
-- `app_user_company_id_fkey` — `FOREIGN KEY (company_id) REFERENCES company(id)`
+- `app_user_company_id_fkey` — `FOREIGN KEY (company_id) REFERENCES company(id) ON DELETE RESTRICT` — родитель защищён от удаления при наличии этой ссылки.
 - `app_user_email_key` — `UNIQUE (email)`
 - `app_user_pkey` — `PRIMARY KEY (id)`
 - `uq_user_company_id` — `UNIQUE (company_id, id)`
@@ -90,9 +90,9 @@
 
 Ограничения PostgreSQL:
 
-- `calculation_job_company_id_fkey` — `FOREIGN KEY (company_id) REFERENCES company(id)`
+- `calculation_job_company_id_fkey` — `FOREIGN KEY (company_id) REFERENCES company(id) ON DELETE RESTRICT` — родитель защищён от удаления при наличии этой ссылки.
 - `calculation_job_company_id_id_key` — `UNIQUE (company_id, id)`
-- `calculation_job_company_id_snapshot_id_fkey` — `FOREIGN KEY (company_id, snapshot_id) REFERENCES analytics_snapshot(company_id, id)`
+- `calculation_job_company_id_snapshot_id_fkey` — `FOREIGN KEY (company_id, snapshot_id) REFERENCES analytics_snapshot(company_id, id) ON DELETE RESTRICT` — родитель защищён от удаления при наличии этой ссылки.
 - `calculation_job_pkey` — `PRIMARY KEY (id)`
 - `calculation_job_status_check` — `CHECK (((status)::text = ANY ((ARRAY['QUEUED'::character varying, 'RUNNING'::character varying, 'COMPLETED'::character varying, 'FAILED'::character varying])::text[])))`
 
@@ -110,10 +110,10 @@
 
 Ограничения PostgreSQL:
 
-- `calculation_request_company_id_job_id_fkey` — `FOREIGN KEY (company_id, job_id) REFERENCES calculation_job(company_id, id)`
+- `calculation_request_company_id_job_id_fkey` — `FOREIGN KEY (company_id, job_id) REFERENCES calculation_job(company_id, id) ON DELETE CASCADE` — подчинённая строка удаляется вместе с родителем.
 - `calculation_request_pkey` — `PRIMARY KEY (company_id, user_id, request_key)`
-- `calculation_request_user_id_fkey` — `FOREIGN KEY (user_id) REFERENCES app_user(id)`
-- `fk_calculation_request_author` — `FOREIGN KEY (company_id, user_id) REFERENCES app_user(company_id, id)`
+- `calculation_request_user_id_fkey` — `FOREIGN KEY (user_id) REFERENCES app_user(id) ON DELETE RESTRICT` — родитель защищён от удаления при наличии этой ссылки.
+- `fk_calculation_request_author` — `FOREIGN KEY (company_id, user_id) REFERENCES app_user(company_id, id) ON DELETE RESTRICT` — родитель защищён от удаления при наличии этой ссылки.
 
 ## public.company
 
@@ -159,16 +159,16 @@
 
 Ограничения PostgreSQL:
 
-- `fk_import_company_author` — `FOREIGN KEY (company_id, user_id) REFERENCES app_user(company_id, id)`
+- `fk_import_company_author` — `FOREIGN KEY (company_id, user_id) REFERENCES app_user(company_id, id) ON DELETE RESTRICT` — родитель защищён от удаления при наличии этой ссылки.
 - `import_job_check` — `CHECK (((processed_rows >= 0) AND (processed_rows <= total_rows)))`
 - `import_job_check1` — `CHECK ((processed_rows = (((created_count + updated_count) + unchanged_count) + error_count)))`
-- `import_job_company_id_fkey` — `FOREIGN KEY (company_id) REFERENCES company(id)`
+- `import_job_company_id_fkey` — `FOREIGN KEY (company_id) REFERENCES company(id) ON DELETE RESTRICT` — родитель защищён от удаления при наличии этой ссылки.
 - `import_job_company_id_user_id_request_key_key` — `UNIQUE (company_id, user_id, request_key)`
 - `import_job_import_type_check` — `CHECK (((import_type)::text = ANY ((ARRAY['PRODUCTS'::character varying, 'INVENTORY'::character varying, 'SALES'::character varying, 'SUPPLIERS'::character varying])::text[])))`
 - `import_job_pkey` — `PRIMARY KEY (id)`
 - `import_job_status_check` — `CHECK (((status)::text = ANY ((ARRAY['QUEUED'::character varying, 'RUNNING'::character varying, 'COMPLETED'::character varying, 'COMPLETED_WITH_ERRORS'::character varying, 'FAILED'::character varying])::text[])))`
 - `import_job_total_rows_check` — `CHECK (((total_rows >= 0) AND (total_rows <= 10000)))`
-- `import_job_user_id_fkey` — `FOREIGN KEY (user_id) REFERENCES app_user(id)`
+- `import_job_user_id_fkey` — `FOREIGN KEY (user_id) REFERENCES app_user(id) ON DELETE RESTRICT` — родитель защищён от удаления при наличии этой ссылки.
 
 ## public.import_row_error
 
@@ -183,7 +183,7 @@
 
 Ограничения PostgreSQL:
 
-- `import_row_error_job_id_fkey` — `FOREIGN KEY (job_id) REFERENCES import_job(id)`
+- `import_row_error_job_id_fkey` — `FOREIGN KEY (job_id) REFERENCES import_job(id) ON DELETE CASCADE` — подчинённая строка удаляется вместе с родителем.
 - `import_row_error_pkey` — `PRIMARY KEY (job_id, row_number)`
 
 ## public.inventory
@@ -200,7 +200,7 @@
 
 Ограничения PostgreSQL:
 
-- `inventory_company_id_product_id_fkey` — `FOREIGN KEY (company_id, product_id) REFERENCES product(company_id, id)`
+- `inventory_company_id_product_id_fkey` — `FOREIGN KEY (company_id, product_id) REFERENCES product(company_id, id) ON DELETE CASCADE` — подчинённая строка удаляется вместе с родителем.
 - `inventory_pkey` — `PRIMARY KEY (product_id)`
 - `inventory_quantity_check` — `CHECK ((quantity >= 0))`
 - `inventory_version_check` — `CHECK ((version > 0))`
@@ -223,8 +223,8 @@
 
 Ограничения PostgreSQL:
 
-- `preferred_supplier_offer` — `FOREIGN KEY (company_id, id, preferred_supplier_id) REFERENCES supplier_product(company_id, product_id, supplier_id)`
-- `product_company_id_fkey` — `FOREIGN KEY (company_id) REFERENCES company(id)`
+- `preferred_supplier_offer` — `FOREIGN KEY (company_id, id, preferred_supplier_id) REFERENCES supplier_product(company_id, product_id, supplier_id) ON DELETE RESTRICT` — родитель защищён от удаления при наличии этой ссылки.
+- `product_company_id_fkey` — `FOREIGN KEY (company_id) REFERENCES company(id) ON DELETE RESTRICT` — родитель защищён от удаления при наличии этой ссылки.
 - `product_company_id_id_key` — `UNIQUE (company_id, id)`
 - `product_company_id_sku_key` — `UNIQUE (company_id, sku)`
 - `product_pkey` — `PRIMARY KEY (id)`
@@ -250,12 +250,12 @@
 
 Ограничения PostgreSQL:
 
-- `fk_purchase_company_author` — `FOREIGN KEY (company_id, created_by_user_id) REFERENCES app_user(company_id, id)`
+- `fk_purchase_company_author` — `FOREIGN KEY (company_id, created_by_user_id) REFERENCES app_user(company_id, id) ON DELETE RESTRICT` — родитель защищён от удаления при наличии этой ссылки.
 - `purchase_check` — `CHECK ((((status)::text = 'RECEIVED'::text) = (received_at IS NOT NULL)))`
-- `purchase_company_id_fkey` — `FOREIGN KEY (company_id) REFERENCES company(id)`
+- `purchase_company_id_fkey` — `FOREIGN KEY (company_id) REFERENCES company(id) ON DELETE RESTRICT` — родитель защищён от удаления при наличии этой ссылки.
 - `purchase_company_id_id_key` — `UNIQUE (company_id, id)`
-- `purchase_company_id_supplier_id_fkey` — `FOREIGN KEY (company_id, supplier_id) REFERENCES supplier(company_id, id)`
-- `purchase_created_by_user_id_fkey` — `FOREIGN KEY (created_by_user_id) REFERENCES app_user(id)`
+- `purchase_company_id_supplier_id_fkey` — `FOREIGN KEY (company_id, supplier_id) REFERENCES supplier(company_id, id) ON DELETE RESTRICT` — родитель защищён от удаления при наличии этой ссылки.
+- `purchase_created_by_user_id_fkey` — `FOREIGN KEY (created_by_user_id) REFERENCES app_user(id) ON DELETE RESTRICT` — родитель защищён от удаления при наличии этой ссылки.
 - `purchase_currency_check` — `CHECK ((currency = 'RUB'::bpchar))`
 - `purchase_pkey` — `PRIMARY KEY (id)`
 - `purchase_status_check` — `CHECK (((status)::text = ANY ((ARRAY['DRAFT'::character varying, 'CREATED'::character varying, 'ORDERED'::character varying, 'RECEIVED'::character varying, 'CANCELLED'::character varying])::text[])))`
@@ -283,13 +283,13 @@
 
 - `purchase_item_check` — `CHECK ((line_total = (price * (quantity)::numeric)))`
 - `purchase_item_check1` — `CHECK (((min_order > 0) AND (quantity >= min_order)))`
-- `purchase_item_company_id_product_id_fkey` — `FOREIGN KEY (company_id, product_id) REFERENCES product(company_id, id)`
-- `purchase_item_company_id_purchase_id_fkey` — `FOREIGN KEY (company_id, purchase_id) REFERENCES purchase(company_id, id)`
+- `purchase_item_company_id_product_id_fkey` — `FOREIGN KEY (company_id, product_id) REFERENCES product(company_id, id) ON DELETE RESTRICT` — родитель защищён от удаления при наличии этой ссылки.
+- `purchase_item_company_id_purchase_id_fkey` — `FOREIGN KEY (company_id, purchase_id) REFERENCES purchase(company_id, id) ON DELETE CASCADE` — подчинённая строка удаляется вместе с родителем.
 - `purchase_item_delivery_days_check` — `CHECK (((delivery_days >= 0) AND (delivery_days <= 365)))`
 - `purchase_item_pkey` — `PRIMARY KEY (id)`
 - `purchase_item_price_check` — `CHECK ((price >= (0)::numeric))`
 - `purchase_item_purchase_id_product_id_key` — `UNIQUE (purchase_id, product_id)`
-- `purchase_item_recommendation_id_fkey` — `FOREIGN KEY (recommendation_id) REFERENCES recommendation(id)`
+- `purchase_item_recommendation_id_fkey` — `FOREIGN KEY (recommendation_id) REFERENCES recommendation(id) ON DELETE RESTRICT` — родитель защищён от удаления при наличии этой ссылки.
 
 ## public.purchase_request
 
@@ -306,10 +306,10 @@
 
 Ограничения PostgreSQL:
 
-- `fk_purchase_request_author` — `FOREIGN KEY (company_id, user_id) REFERENCES app_user(company_id, id)`
-- `purchase_request_company_id_purchase_id_fkey` — `FOREIGN KEY (company_id, purchase_id) REFERENCES purchase(company_id, id)`
+- `fk_purchase_request_author` — `FOREIGN KEY (company_id, user_id) REFERENCES app_user(company_id, id) ON DELETE RESTRICT` — родитель защищён от удаления при наличии этой ссылки.
+- `purchase_request_company_id_purchase_id_fkey` — `FOREIGN KEY (company_id, purchase_id) REFERENCES purchase(company_id, id) ON DELETE CASCADE` — подчинённая строка удаляется вместе с родителем.
 - `purchase_request_pkey` — `PRIMARY KEY (company_id, user_id, request_key)`
-- `purchase_request_user_id_fkey` — `FOREIGN KEY (user_id) REFERENCES app_user(id)`
+- `purchase_request_user_id_fkey` — `FOREIGN KEY (user_id) REFERENCES app_user(id) ON DELETE RESTRICT` — родитель защищён от удаления при наличии этой ссылки.
 
 ## public.recommendation
 
@@ -331,7 +331,7 @@
 - `recommendation_pkey` — `PRIMARY KEY (id)`
 - `recommendation_priority_check` — `CHECK (((priority >= 0) AND (priority <= 3)))`
 - `recommendation_quantity_check` — `CHECK ((quantity >= 0))`
-- `recommendation_snapshot_id_fkey` — `FOREIGN KEY (snapshot_id) REFERENCES analytics_snapshot(id)`
+- `recommendation_snapshot_id_fkey` — `FOREIGN KEY (snapshot_id) REFERENCES analytics_snapshot(id) ON DELETE CASCADE` — подчинённая строка удаляется вместе с родителем.
 - `recommendation_snapshot_id_product_id_key` — `UNIQUE (snapshot_id, product_id)`
 
 ## public.revoked_session
@@ -363,7 +363,7 @@
 
 Ограничения PostgreSQL:
 
-- `sale_company_id_product_id_fkey` — `FOREIGN KEY (company_id, product_id) REFERENCES product(company_id, id)`
+- `sale_company_id_product_id_fkey` — `FOREIGN KEY (company_id, product_id) REFERENCES product(company_id, id) ON DELETE RESTRICT` — родитель защищён от удаления при наличии этой ссылки.
 - `sale_company_id_product_id_sale_date_key` — `UNIQUE (company_id, product_id, sale_date)`
 - `sale_pkey` — `PRIMARY KEY (id)`
 - `sale_quantity_check` — `CHECK ((quantity >= 0))`
@@ -384,7 +384,7 @@
 
 Ограничения PostgreSQL:
 
-- `supplier_company_id_fkey` — `FOREIGN KEY (company_id) REFERENCES company(id)`
+- `supplier_company_id_fkey` — `FOREIGN KEY (company_id) REFERENCES company(id) ON DELETE RESTRICT` — родитель защищён от удаления при наличии этой ссылки.
 - `supplier_company_id_id_key` — `UNIQUE (company_id, id)`
 - `supplier_company_id_normalized_name_key` — `UNIQUE (company_id, normalized_name)`
 - `supplier_name_check` — `CHECK ((TRIM(BOTH FROM name) <> ''::text))`
@@ -410,9 +410,9 @@
 
 Ограничения PostgreSQL:
 
-- `supplier_product_company_id_product_id_fkey` — `FOREIGN KEY (company_id, product_id) REFERENCES product(company_id, id)`
+- `supplier_product_company_id_product_id_fkey` — `FOREIGN KEY (company_id, product_id) REFERENCES product(company_id, id) ON DELETE RESTRICT` — родитель защищён от удаления при наличии этой ссылки.
 - `supplier_product_company_id_product_id_supplier_id_key` — `UNIQUE (company_id, product_id, supplier_id)`
-- `supplier_product_company_id_supplier_id_fkey` — `FOREIGN KEY (company_id, supplier_id) REFERENCES supplier(company_id, id)`
+- `supplier_product_company_id_supplier_id_fkey` — `FOREIGN KEY (company_id, supplier_id) REFERENCES supplier(company_id, id) ON DELETE RESTRICT` — родитель защищён от удаления при наличии этой ссылки.
 - `supplier_product_delivery_days_check` — `CHECK (((delivery_days >= 0) AND (delivery_days <= 365)))`
 - `supplier_product_min_order_check` — `CHECK ((min_order > 0))`
 - `supplier_product_pkey` — `PRIMARY KEY (id)`
@@ -474,3 +474,16 @@ CREATE INDEX offer_by_supplier ON public.supplier_product USING btree (company_i
 CREATE UNIQUE INDEX supplier_product_company_id_product_id_supplier_id_key ON public.supplier_product USING btree (company_id, product_id, supplier_id)
 CREATE UNIQUE INDEX supplier_product_pkey ON public.supplier_product USING btree (id)
 ```
+
+## Выбор типов
+
+BIGINT IDENTITY даёт генерируемый ключ без зависимости от внешнего артикула. Внешние ключи повторяют тип родителя. INTEGER применяется для неделимых количеств, версий и счётчиков. Для денег NUMERIC(14,2) сохраняет точные копейки при умножении и суммировании. DATE хранит календарный день продажи и границу окна аналитики. TIMESTAMP WITH TIME ZONE фиксирует абсолютный момент регистрации, публикации или приёмки. VARCHAR ограничивает артикулы, статусы и имена с верхней границей контракта. TEXT используется для JSON, диагностических данных и строк с отдельной Unicode-проверкой. UUID идентифицирует повтор операции. BYTEA сохраняет исходные байты CSV для проверки дайджеста и повторного чтения.
+
+## Значения перечислений
+
+| Область | Значения и смысл |
+|---|---|
+| Закупка | DRAFT — изменяемый черновик; CREATED — состав подтверждён; ORDERED — заказано у поставщика; RECEIVED — принято на склад; CANCELLED — отменено. |
+| Задание | QUEUED — ожидает; RUNNING — выполняется; COMPLETED — завершено; FAILED — фатальная ошибка. Для импорта COMPLETED_WITH_ERRORS означает обработку файла с ошибками отдельных строк. |
+| Приоритет | 0 CRITICAL — запас на срок поставки или меньше; 1 NEED_PURCHASE — достигнута точка заказа; 2 NORMAL — запас выше точки заказа; 3 NO_SALES — за окно не зарегистрированы продажи. |
+| Импорт | PRODUCTS — каталог; INVENTORY — абсолютные остатки; SALES — дневные продажи; SUPPLIERS — условия поставщика. |

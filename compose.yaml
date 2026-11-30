@@ -1,6 +1,7 @@
 services:
   db:
     image: postgres:17
+    command: ["postgres", "-c", "summarize_wal=on"]
     environment:
       POSTGRES_DB: aibuyer
       POSTGRES_USER: aibuyer

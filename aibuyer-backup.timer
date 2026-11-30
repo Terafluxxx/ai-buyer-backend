@@ -1,0 +1,8 @@
+[Unit]
+Description=AI Buyer weekly full and daily differential backup
+[Timer]
+OnCalendar=*-*-* 02:00:00 UTC
+Persistent=true
+Unit=aibuyer-backup.service
+[Install]
+WantedBy=timers.target

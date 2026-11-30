@@ -1,0 +1,10 @@
+[Unit]
+Description=AI Buyer verified PostgreSQL backup
+After=network-online.target
+Wants=network-online.target
+[Service]
+Type=oneshot
+User=postgres
+EnvironmentFile=/etc/aibuyer/backup.env
+ExecStart=/opt/ai-buyer-backend/ops/backup.sh auto
+UMask=0077
