@@ -28,5 +28,7 @@ final class AuthRequestFilter extends OncePerRequestFilter {
   }
   chain.doFilter(req,res);
  }
- private void error(HttpServletResponse res,int status,String code,String message)throws IOException{res.setStatus(status);res.setContentType("application/json");json.writeValue(res.getOutputStream(),ApiError.of(code,message));}
+ private void error(HttpServletResponse res,int status,String code,String message)throws IOException{
+  ApiProblem.write(res,json,ApiProblem.of(status,code,message));
+ }
 }

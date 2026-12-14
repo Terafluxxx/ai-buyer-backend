@@ -13,10 +13,20 @@ import ru.aibuyer.mvp.auth.ApiException;
 public class CatalogService {
  private final JdbcTemplate db;
  public CatalogService(JdbcTemplate db){this.db=db;}
- static ApiException error(int status,String code){return new ApiException(status,code,code);}
+ static ApiException error(int status,String code){
+     String detail = switch (code) {
+         case "BAD_REQUEST" -> "Проверьте путь, параметры и структуру запроса";
+         case "VALIDATION_ERROR" -> "Проверьте обязательные поля и допустимые значения";
+         case "RESOURCE_NOT_FOUND" -> "Ресурс не найден";
+         case "VERSION_CONFLICT" -> "Версия ресурса устарела. Получите актуальную версию и повторите запрос";
+         case "NUMERIC_OVERFLOW" -> "Значение выходит за допустимый диапазон";
+         default -> code;
+     };
+     return new ApiException(status,code,detail);
+ }
  public static long id(String s){try{if(!s.matches("[1-9][0-9]{0,18}"))throw new Exception();return Long.parseLong(s);}catch(Exception e){throw error(400,"BAD_REQUEST");}}
- static int integer(JsonNode b,String field){var n=b.get(field);if(n==null||!n.isIntegralNumber()||!n.canConvertToInt()||n.intValue()<0)throw error(422,"VALIDATION_ERROR");return n.intValue();}
- static String str(JsonNode b,String field,int max,boolean nullable){var n=b.get(field);if(nullable&&(n==null||n.isNull()))return null;if(n==null||!n.isTextual()||n.asText().trim().isEmpty()||n.asText().trim().length()>max)throw error(422,"VALIDATION_ERROR");return n.asText().trim();}
+ static int integer(JsonNode b,String field){var n=b.get(field);if(n==null||!n.isIntegralNumber()||!n.canConvertToInt()||n.intValue()<0)throw ApiException.invalidField(field,"Ожидается целое число от 0 до 2147483647");return n.intValue();}
+ static String str(JsonNode b,String field,int max,boolean nullable){var n=b.get(field);if(nullable&&(n==null||n.isNull()))return null;if(n==null||!n.isTextual()||n.asText().trim().isEmpty()||n.asText().trim().length()>max)throw ApiException.invalidField(field,"Ожидается непустая строка длиной до "+max+" символов");return n.asText().trim();}
  static void fields(JsonNode b,String... allowed){if(b==null||!b.isObject())throw error(400,"BAD_REQUEST");var names=Set.of(allowed);b.fieldNames().forEachRemaining(n->{if(!names.contains(n))throw error(400,"BAD_REQUEST");});}
  static LocalDate date(String s){try{if(s==null||!s.matches("\\d{4}-\\d{2}-\\d{2}"))throw new Exception();var d=LocalDate.parse(s);if(d.isAfter(LocalDate.now(ZoneOffset.UTC)))throw new Exception();return d;}catch(Exception e){throw error(400,"BAD_REQUEST");}}
  void lock(long company){db.queryForObject("SELECT id FROM company WHERE id=? FOR UPDATE",Long.class,company);}

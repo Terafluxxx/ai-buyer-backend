@@ -42,8 +42,12 @@ public class SecurityConfig {
    @Value("${app.auth.attempt-limit}") int limit,@Value("${app.auth.window-seconds}") int window) throws Exception {
   http.csrf(c->c.disable()).sessionManagement(s->s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
    .authorizeHttpRequests(a->a.requestMatchers(org.springframework.http.HttpMethod.POST,"/api/v1/auth/register","/api/v1/auth/login").permitAll().anyRequest().authenticated())
-   .oauth2ResourceServer(o->o.jwt(j->{}).authenticationEntryPoint((req,res,e)->{res.setStatus(401);res.setContentType("application/json");json.writeValue(res.getOutputStream(),ApiError.of("UNAUTHORIZED","Необходим действующий JWT"));}))
-   .exceptionHandling(e->e.authenticationEntryPoint((req,res,ex)->{res.setStatus(401);res.setContentType("application/json");json.writeValue(res.getOutputStream(),ApiError.of("UNAUTHORIZED","Необходим действующий JWT"));}).accessDeniedHandler((req,res,ex)->{res.setStatus(403);res.setContentType("application/json");json.writeValue(res.getOutputStream(),ApiError.of("FORBIDDEN","Недостаточно прав"));}));
+   .oauth2ResourceServer(o -> o.jwt(j -> {}).authenticationEntryPoint((req, res, e) ->
+       ApiProblem.write(res, json, ApiProblem.of(401, "UNAUTHORIZED", "Необходим действующий JWT"))))
+   .exceptionHandling(e -> e.authenticationEntryPoint((req, res, ex) ->
+       ApiProblem.write(res, json, ApiProblem.of(401, "UNAUTHORIZED", "Необходим действующий JWT")))
+       .accessDeniedHandler((req, res, ex) ->
+           ApiProblem.write(res, json, ApiProblem.of(403, "FORBIDDEN", "Недостаточно прав"))));
   http.addFilterBefore(new AuthRequestFilter(db,json,limit,window),BearerTokenAuthenticationFilter.class);
   return http.build();
  }
