@@ -1,41 +1,71 @@
 package ru.aibuyer.mvp.auth;
-import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.*;
-import org.springframework.web.bind.MethodArgumentNotValidException;
-import org.springframework.http.converter.HttpMessageNotReadableException;
-import org.springframework.dao.DuplicateKeyException;
+
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
+
 @RestControllerAdvice
 public class ErrorHandler {
- @ExceptionHandler(ApiException.class) ResponseEntity<ApiError> business(ApiException e) {
-  return ResponseEntity.status(e.status).body(new ApiError(e.code,e.getMessage(),java.util.UUID.randomUUID().toString(),e.details));
+ private ResponseEntity<ApiProblem> response(ApiProblem problem) {
+  var response = ResponseEntity.status(problem.status()).contentType(MediaType.APPLICATION_PROBLEM_JSON);
+  if (problem.status() == 401) response.header(HttpHeaders.WWW_AUTHENTICATE, "Bearer");
+  return response.body(problem);
  }
- @ExceptionHandler(MethodArgumentNotValidException.class) ResponseEntity<ApiError> validation(MethodArgumentNotValidException e) {
-  var error=ApiError.of("VALIDATION_ERROR","Проверьте данные запроса");
-  return ResponseEntity.unprocessableEntity().body(new ApiError(error.code(),error.message(),error.traceId(),e.getBindingResult().getFieldErrors().stream().map(f->new ApiError.Detail(f.getField(),"INVALID_VALUE",f.getDefaultMessage())).toList()));
+
+ @ExceptionHandler(ApiException.class) ResponseEntity<ApiProblem> business(ApiException e) {
+  return response(ApiProblem.of(e.status, e.code, e.getMessage(), e.details));
  }
- @ExceptionHandler(HttpMessageNotReadableException.class) ResponseEntity<ApiError> malformed(Exception e) {
-  return ResponseEntity.badRequest().body(ApiError.of("BAD_REQUEST","Некорректный JSON"));
+
+ @ExceptionHandler(MethodArgumentNotValidException.class) ResponseEntity<ApiProblem> validation(MethodArgumentNotValidException e) {
+  var fields = e.getBindingResult().getFieldErrors().stream()
+      .map(f -> new ApiError.Detail(f.getField(), "INVALID_VALUE", f.getDefaultMessage())).toList();
+  return response(ApiProblem.of(422, "VALIDATION_ERROR", "Проверьте данные запроса", fields));
  }
- @ExceptionHandler(DuplicateKeyException.class) ResponseEntity<ApiError> duplicate(Exception e) {
-  return ResponseEntity.status(409).body(ApiError.of("EMAIL_ALREADY_EXISTS","Email уже зарегистрирован"));
+
+ @ExceptionHandler(HttpMessageNotReadableException.class) ResponseEntity<ApiProblem> malformed(Exception e) {
+  return response(ApiProblem.of(400, "BAD_REQUEST", "Некорректный JSON"));
  }
- @ExceptionHandler(org.springframework.web.HttpMediaTypeNotSupportedException.class) ResponseEntity<ApiError> media(Exception e) {
-  return ResponseEntity.status(415).body(ApiError.of("UNSUPPORTED_MEDIA_TYPE","Ожидается application/json"));
+
+ @ExceptionHandler(DuplicateKeyException.class) ResponseEntity<ApiProblem> duplicate(Exception e) {
+  return response(ApiProblem.of(409, "EMAIL_ALREADY_EXISTS", "Email уже зарегистрирован"));
  }
- @ExceptionHandler(org.springframework.web.HttpRequestMethodNotSupportedException.class) ResponseEntity<ApiError> method(Exception e) {
-  return ResponseEntity.status(405).body(ApiError.of("BAD_REQUEST","Метод не поддерживается"));
+
+ @ExceptionHandler(org.springframework.web.HttpMediaTypeNotSupportedException.class) ResponseEntity<ApiProblem> media(Exception e) {
+  return response(ApiProblem.of(415, "UNSUPPORTED_MEDIA_TYPE", "Тип содержимого запроса не поддерживается"));
  }
- @ExceptionHandler(org.springframework.web.multipart.MaxUploadSizeExceededException.class) ResponseEntity<ApiError> large(Exception e) {
-  return ResponseEntity.status(413).body(ApiError.of("FILE_TOO_LARGE","Файл превышает 10 MiB"));
+
+ @ExceptionHandler(org.springframework.web.HttpRequestMethodNotSupportedException.class)
+ ResponseEntity<ApiProblem> method(org.springframework.web.HttpRequestMethodNotSupportedException e) {
+  var headers = e.getHeaders();
+  var problem = ApiProblem.of(405, "BAD_REQUEST", "Метод не поддерживается");
+  return ResponseEntity.status(405).headers(headers).contentType(MediaType.APPLICATION_PROBLEM_JSON).body(problem);
  }
- @ExceptionHandler({org.springframework.web.bind.MissingRequestHeaderException.class, org.springframework.web.bind.MissingServletRequestParameterException.class, org.springframework.web.multipart.support.MissingServletRequestPartException.class})
- ResponseEntity<ApiError> missing(Exception e) {
-  return ResponseEntity.badRequest().body(ApiError.of("BAD_REQUEST","Отсутствует обязательный параметр"));
+
+ @ExceptionHandler(NoResourceFoundException.class) ResponseEntity<ApiProblem> notFound(Exception e) {
+  return response(ApiProblem.of(404, "RESOURCE_NOT_FOUND", "Маршрут API не найден"));
  }
- @ExceptionHandler(Exception.class) ResponseEntity<ApiError> unexpected(Exception e) {
-  var error=ApiError.of("INTERNAL_ERROR","Внутренняя ошибка");
-  LoggerFactory.getLogger(getClass()).error("traceId={}",error.traceId(),e);
-  return ResponseEntity.internalServerError().body(error);
+
+ @ExceptionHandler(org.springframework.web.multipart.MaxUploadSizeExceededException.class) ResponseEntity<ApiProblem> large(Exception e) {
+  return response(ApiProblem.of(413, "FILE_TOO_LARGE", "Файл превышает 10 MiB"));
+ }
+
+ @ExceptionHandler({org.springframework.web.bind.MissingRequestHeaderException.class,
+     org.springframework.web.bind.MissingServletRequestParameterException.class,
+     org.springframework.web.multipart.support.MissingServletRequestPartException.class})
+ ResponseEntity<ApiProblem> missing(Exception e) {
+  return response(ApiProblem.of(400, "BAD_REQUEST", "Отсутствует обязательный параметр"));
+ }
+
+ @ExceptionHandler(Exception.class) ResponseEntity<ApiProblem> unexpected(Exception e) {
+  var problem = ApiProblem.of(500, "INTERNAL_ERROR", "Внутренняя ошибка");
+  LoggerFactory.getLogger(getClass()).error("traceId={}", problem.traceId(), e);
+  return response(problem);
  }
 }
