@@ -26,7 +26,11 @@ jobs:
       - name: Generate synthetic fixture and weekly plus differential backup
         run: |
           set -euo pipefail
-          for f in src/main/resources/db/migration/*.sql src/main/resources/db/vendor/postgresql/*.sql; do psql -Xq -v ON_ERROR_STOP=1 -f "$f"; done
+          # Use Flyway's numeric order across both locations (V10 follows V9).
+          find src/main/resources/db/migration src/main/resources/db/vendor/postgresql -name 'V*.sql' -printf '%f\t%p\n' |
+            sort -V | cut -f2- | while IFS= read -r file; do
+              psql -Xq -v ON_ERROR_STOP=1 -f "$file"
+            done
           psql -Xqc 'CREATE SCHEMA module5_lab'
           for f in migrations/*.sql; do PGOPTIONS='-c search_path=module5_lab,public' psql -Xq -v ON_ERROR_STOP=1 -f "$f"; done
           export BACKUP_DIR="$RUNNER_TEMP/local" BACKUP_REMOTE=":local:$RUNNER_TEMP/staging"
