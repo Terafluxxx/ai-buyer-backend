@@ -13,7 +13,9 @@ public class CatalogController {
  private final CatalogService service;
  private final SupplierService suppliers;
  private final PurchaseService purchases;
- public CatalogController(CatalogService service,SupplierService suppliers,PurchaseService purchases){
+ private final PurchaseWebhook webhook;
+ public CatalogController(CatalogService service,SupplierService suppliers,PurchaseService purchases,PurchaseWebhook webhook){
+     this.webhook=webhook;
      this.service=service;this.suppliers=suppliers;this.purchases=purchases;
  }
  private long company(Jwt jwt){return CatalogService.id(jwt.getClaimAsString("companyId"));}
@@ -90,9 +92,28 @@ public class CatalogController {
      return ResponseEntity.noContent().build();
  }
 
+ private long user(Jwt jwt) { return CatalogService.id(jwt.getSubject()); }
+
+ @GetMapping("/purchase-routes/current")
+ public Object route(@AuthenticationPrincipal Jwt jwt,HttpServletRequest r) {
+     query(r);return purchases.route(company(jwt),user(jwt));
+ }
+ @PatchMapping("/purchases/{id}/approval")
+ public Object decide(@AuthenticationPrincipal Jwt jwt,@PathVariable String id,@RequestBody JsonNode body,HttpServletRequest r) {
+     query(r);return purchases.decide(company(jwt),user(jwt),CatalogService.id(id),body);
+ }
+ @GetMapping("/notifications")
+ public Object inbox(@AuthenticationPrincipal Jwt jwt,HttpServletRequest r) {
+     query(r);return webhook.inbox(company(jwt),user(jwt));
+ }
+ @PatchMapping("/notifications/{id}")
+ public Object markRead(@AuthenticationPrincipal Jwt jwt,@PathVariable String id,@RequestBody JsonNode body,HttpServletRequest r) {
+     query(r);return webhook.markRead(company(jwt),user(jwt),CatalogService.id(id),body);
+ }
+
  @GetMapping("/purchases")
  public Object purchases(@AuthenticationPrincipal Jwt jwt,HttpServletRequest r) {
-     return purchases.list(company(jwt),query(r,"page","size","sort","status","supplierId"));
+     return purchases.list(company(jwt),query(r,"page","size","sort","status","supplierId","dateFrom","dateTo"));
  }
  @GetMapping("/purchases/{id}")
  public Object purchase(@AuthenticationPrincipal Jwt jwt,@PathVariable String id,HttpServletRequest r) {
@@ -111,10 +132,10 @@ public class CatalogController {
  }
  @PutMapping("/purchases/{id}")
  public Object replacePurchase(@AuthenticationPrincipal Jwt jwt,@PathVariable String id,@RequestBody JsonNode body,HttpServletRequest r) {
-     query(r);return purchases.replace(company(jwt),CatalogService.id(id),body);
+     query(r);return purchases.replace(company(jwt),user(jwt),CatalogService.id(id),body);
  }
  @PatchMapping("/purchases/{id}/status")
  public Object purchaseStatus(@AuthenticationPrincipal Jwt jwt,@PathVariable String id,@RequestBody JsonNode body,HttpServletRequest r) {
-     query(r);return purchases.transition(company(jwt),CatalogService.id(id),body);
+     query(r);return purchases.transition(company(jwt),user(jwt),CatalogService.id(id),body);
  }
 }
