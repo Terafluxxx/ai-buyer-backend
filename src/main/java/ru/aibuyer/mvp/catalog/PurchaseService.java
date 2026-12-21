@@ -97,6 +97,7 @@ public class PurchaseService {
 
     @Transactional
     public JsonNode create(long company,long user,UUID key,JsonNode body) {
+        PurchaseRoute.load(db,company).requireBuyer(user);
         Input input=input(body,false);
         String canonical=json.valueToTree(input).toString();
         if(postgres) {
@@ -141,6 +142,11 @@ public class PurchaseService {
             try { args.add(Status.valueOf(query.get("status")).name()); } catch(IllegalArgumentException ex) { throw error(400,"BAD_REQUEST"); }
             where+=" AND status=?";
         }
+        LocalDate from=query.containsKey("dateFrom") ? date(query.get("dateFrom")) : null;
+        LocalDate to=query.containsKey("dateTo") ? date(query.get("dateTo")) : null;
+        if (from!=null && to!=null && from.isAfter(to)) throw error(400,"BAD_REQUEST");
+        if (from!=null) { where+=" AND created_at>=?"; args.add(from.atStartOfDay().atOffset(ZoneOffset.UTC)); }
+        if (to!=null) { where+=" AND created_at<?"; args.add(to.plusDays(1).atStartOfDay().atOffset(ZoneOffset.UTC)); }
         String order=switch(query.getOrDefault("sort","createdAt,desc")) {
             case "createdAt,asc" -> "created_at ASC,id ASC";
             case "createdAt,desc" -> "created_at DESC,id ASC";
@@ -149,11 +155,18 @@ public class PurchaseService {
         var page=catalog.page("SELECT *",where,order,args,query);
         @SuppressWarnings("unchecked") var rows=(List<Map<String,Object>>)page.get("items");
         for(var row:rows) row.put("items",catalog.rows(ITEMS,id((String)row.get("id"))));
-        return page;
+        var report=new LinkedHashMap<String,Object>(page);
+        report.putAll(catalog.rows("""
+            SELECT COALESCE(SUM(total_cost),0) AS total_cost,
+                   COUNT(CASE WHEN approval='APPROVED' THEN 1 END) AS approved,
+                   COUNT(CASE WHEN approval='REJECTED' THEN 1 END) AS rejected
+            """+where,args.toArray()).get(0));
+        return report;
     }
 
     @Transactional
-    public Object replace(long company,long purchase,JsonNode body) {
+    public Object replace(long company,long user,long purchase,JsonNode body) {
+        PurchaseRoute.load(db,company).requireBuyer(user);
         Input input=input(body,true);
         catalog.lock(company);
         var current=get(company,purchase);
@@ -176,8 +189,37 @@ public class PurchaseService {
         return get(company,purchase);
     }
 
+    public Object route(long company,long user) {
+        return PurchaseRoute.load(db,company).view(user);
+    }
+
     @Transactional
-    public Object transition(long company,long purchase,JsonNode body) {
+    public Object decide(long company,long user,long purchase,JsonNode body) {
+        fields(body,"decision","version");
+        var route=PurchaseRoute.load(db,company);
+        if (route.managerId()!=user) throw error(403,"FORBIDDEN");
+        String decision=str(body,"decision",8,false);
+        int v=integer(body,"version");
+        if (v<1 || !Set.of("APPROVED","REJECTED").contains(decision)) throw error(422,"VALIDATION_ERROR");
+        catalog.lock(company);
+        var current=get(company,purchase);
+        if (!String.valueOf(user).equals(current.get("approverId"))) throw error(403,"FORBIDDEN");
+        version(current,v);
+        if (!"PENDING".equals(current.get("approval")) || !"CREATED".equals(current.get("status")))
+            throw error(409,"INVALID_STATUS_TRANSITION");
+        boolean approved="APPROVED".equals(decision);
+        db.update("""
+            UPDATE purchase SET approval=?,status=?,version=?,updated_at=CURRENT_TIMESTAMP
+            WHERE company_id=? AND id=?
+            """,decision,approved?"CREATED":"CANCELLED",next(v),company,purchase);
+        route.notify(db,company,purchase,next(v),route.buyerId(),approved?"согласована":"отклонена");
+        return get(company,purchase);
+    }
+
+    @Transactional
+    public Object transition(long company,long user,long purchase,JsonNode body) {
+        var route=PurchaseRoute.load(db,company);
+        route.requireBuyer(user);
         fields(body,"status","version");
         catalog.lock(company);
         var current=get(company,purchase);
@@ -192,6 +234,22 @@ public class PurchaseService {
             default -> false;
         };
         if(!allowed) throw error(409,"INVALID_STATUS_TRANSITION");
+        if(route.enabled()) {
+            if(to==Status.ORDERED && !"APPROVED".equals(current.get("approval")))
+                throw error(409,"INVALID_STATUS_TRANSITION");
+            if(to==Status.CREATED)
+                db.update("UPDATE purchase SET approval='PENDING',approver_id=? WHERE id=?",route.managerId(),purchase);
+            if(to==Status.CANCELLED && "PENDING".equals(current.get("approval")))
+                db.update("UPDATE purchase SET approval=NULL,approver_id=NULL WHERE id=?",purchase);
+            String text=switch(to) {
+                case CREATED -> "ожидает вашего решения";
+                case ORDERED -> "передана поставщику";
+                case RECEIVED -> "получена на складе";
+                case CANCELLED -> "отменена закупщиком";
+                default -> throw error(409,"INVALID_STATUS_TRANSITION");
+            };
+            route.notify(db,company,purchase,next(v),route.managerId(),text);
+        }
         if(to==Status.RECEIVED) {
             for(var line:db.queryForList("SELECT product_id,quantity FROM purchase_item WHERE purchase_id=? ORDER BY product_id",purchase)) {
                 int qty=(int)line.get("quantity");

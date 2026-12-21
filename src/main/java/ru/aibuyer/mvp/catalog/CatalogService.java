@@ -20,6 +20,11 @@ public class CatalogService {
          case "RESOURCE_NOT_FOUND" -> "Ресурс не найден";
          case "VERSION_CONFLICT" -> "Версия ресурса устарела. Получите актуальную версию и повторите запрос";
          case "NUMERIC_OVERFLOW" -> "Значение выходит за допустимый диапазон";
+         case "FORBIDDEN" -> "Это действие доступно только назначенному сотруднику";
+         case "INVALID_STATUS_TRANSITION" -> "Сначала завершите предыдущий этап заявки";
+         case "MIN_ORDER_NOT_MET" -> "Количество меньше минимальной партии поставщика";
+         case "STALE_RECOMMENDATION" -> "Рекомендация устарела. Обновите список рекомендаций";
+         case "REQUEST_IN_PROGRESS" -> "Заявка уже обрабатывается. Повторите запрос через несколько секунд";
          default -> code;
      };
      return new ApiException(status,code,detail);
